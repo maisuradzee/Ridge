@@ -26,6 +26,10 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             for item in report["checks_detail"]
         ))
         self.assertTrue(any(
+            item["id"] == "strict_tile_geometry_partition" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+        self.assertTrue(any(
             item["id"] == "player_start_fallback_preserved" and item["status"] == "PASS"
             for item in report["checks_detail"]
         ))
