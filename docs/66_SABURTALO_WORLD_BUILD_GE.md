@@ -1,0 +1,77 @@
+# RIDGE — საბურთალოს 3D სამყაროს მშენებლობა (UE 5.8)
+
+## მიზანი
+
+პირველი რეალური playable area არის საბურთალოს დაახლოებით 5.5 × 5.5 კმ authoring extent. ეს არის თამაშის სამუშაო არეალი და არა მუნიციპალიტეტის ოფიციალური ადმინისტრაციული საზღვარი. საწყისი მიზანია გეოგრაფიულად სწორად განლაგებული ქუჩების ქსელი, შენობების footprint/massing, გამწვანება, სატრანსპორტო კვანძები და რელიეფის საბაზისო ფორმა. ვიზუალური blockout არ ნიშნავს, რომ ყველა შენობის ინტერიერი უკვე შექმნილია.
+
+## არქიტექტურა
+
+- **Source GIS:** OpenStreetMap vector data (Overpass), projected to EPSG:32638 (WGS 84 / UTM zone 38N).
+- **Terrain:** Copernicus DEM GLO-30 GeoTIFF, locally supplied and converted to a 2017 × 2017 16-bit heightmap.
+- **Unreal:** UE 5.8 World Partition map, 1 Unreal unit = 1 cm; local axes X=east, Y=north, Z=up.
+- **Import:** editor-only Python script. Python is an authoring pipeline and is not used as runtime gameplay code.
+- **Gameplay:** map geometry is presentation/physical-world foundation; ownership, jobs, traffic AI, NPC authority, property, economy and multiplayer state continue to remain server-authoritative.
+
+## Data and quality rules
+
+1. OSM road centerlines and building footprints are positioned from source coordinates, not from manually guessed screen positions.
+2. Explicit OSM building height wins. building:levels is converted using the manifest fallback; otherwise a conservative estimated height is stored with height_source=estimated.
+3. A greybox building is only an exterior massing proxy. It must not be used as evidence of an interior, legal floor count, structural state or property ownership.
+4. Every gameplay-enterable building must have traversable data for every represented floor. High-value buildings receive authored interiors, stairs, lifts, doors, room functions and accessibility checks.
+5. DEM GLO-30 is suitable for broad terrain form, not curb/doorstep precision. Road crowns, retaining walls, stairs, ramps and building pads need finer city survey data or hand-authored correction.
+6. No Google/other commercial raster tiles are downloaded or baked into the world by this pipeline.
+7. Imported OSM content must retain source IDs and the visible OpenStreetMap/ODbL attribution. OSM data is ODbL-1.0; review redistribution obligations before shipping a derived database.
+
+## Local build steps
+
+From the repository root on a workstation with Python 3.11+:
+
+~~~powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+py -m pip install -r Tools\WorldBuild\requirements.txt
+py Tools\WorldBuild\prepare_saburtalo_world.py
+~~~
+
+The first command downloads only the bounded vector features needed for the initial slice and stores a raw cache. Subsequent runs reuse the cache unless --refresh is passed. The processed GeoJSON contains original WGS84 geometry plus local metre coordinates relative to the manifest origin.
+
+For terrain, obtain a Copernicus DEM GLO-30 GeoTIFF covering the manifest extent, then run:
+
+~~~powershell
+py Tools\WorldBuild\build_saburtalo_heightmap.py --dem "D:\GIS\Copernicus\saburtalo_dem.tif"
+~~~
+
+The report gives the height range, landscape XY scale, actor Z and Z scale. In UE Landscape Import, use the generated 2017 × 2017 16-bit PNG and apply the reported transform values. A 30 m source DEM remains 30 m source information even when resampled for Landscape import.
+
+## Unreal Editor import
+
+1. Open RIDGE.uproject in Unreal Engine 5.8. The project enables the Python Editor Script Plugin for the editor-only pipeline; restart the editor after enabling it if prompted.
+2. Run Content/Python/ridge_import_saburtalo.py from **Tools → Execute Python Script**.
+3. The importer creates/loads /Game/Maps/Saburtalo_Blockout/SB_Blockout_01 as a World Partition map, imports roads, building massing, green-space proxies and POI markers, then saves the level.
+4. Inspect the generated QA report at RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json.
+
+The first pass is an editable greybox made from engine primitive meshes. It is deliberately conservative and replaceable. It is not a final art pass, not a NavMesh bake, and not proof of a successful UE 5.8 compile/runtime session. Terrain import is a separate explicit Landscape operation because the heightmap must be aligned and scaled in the editor.
+
+## Art direction and player experience
+
+The target is not a generic glass-city asset pack. Saburtalo must retain its real urban rhythm: Soviet residential slabs and courtyards, newer towers, campuses and clinics, broad avenue corridors, dense local services, stepped terrain and recognizable hillside connections. At street level, later passes add readable addresses, entrance canopies, balconies, roof equipment, utility infrastructure, Georgian signage, pavement wear, trees, bus shelters, parking, night lighting and rain response.
+
+LOD policy:
+- 0–150 m: authored façade, entrance, collision and interior detail where gameplay requires it.
+- 150–600 m: simplified façade and collision, with façade atlases/instancing.
+- 600 m+: HLOD silhouette, terrain/road coherence, no expensive small props.
+
+For the 500-player target, do not replicate static street/building geometry per player. World Partition and HLOD handle static world streaming; server-authoritative gameplay actors and dynamic NPC/vehicle populations use separate relevance and replication budgets.
+
+## Current limits and acceptance gates
+
+- GIS fetch and projection can be validated locally with the generated report.
+- A real Copernicus DEM file has not been included in Git; it must be supplied to the terrain step.
+- UE Editor execution, Landscape import, materials, NavMesh, collision, lighting, two-client PIE and Dedicated Server have not been run by this pipeline session.
+- Before calling the map playable: run UE 5.8 Game + Editor + Server build, inspect terrain alignment, build NavMesh, test vehicle/pedestrian routes, verify accessible floors, then perform two-client PIE and streaming/performance profiling.
+
+## Attribution
+
+Vector base data: © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0 — https://www.openstreetmap.org/copyright.
+
+Terrain data: Copernicus DEM GLO-30. When distributing adapted Copernicus DEM data, include the exact source notice required by the Copernicus Data Space Ecosystem terms. See the project source/credits section before release.
