@@ -60,6 +60,7 @@ HLOD_SOURCE_SURFACES = {
     "rail",
     "green",
     "trees",
+    "water",
 }
 MAX_STAIR_FLIGHTS = 30000
 MAX_ROAD_SEGMENTS = 50000
