@@ -121,6 +121,28 @@ def _height_samples(points: Sequence[Point2], elevations_m: Sequence[float | Non
     return result
 
 
+def _aligned_polygon_heights(
+    source_points: Sequence[Sequence[float]],
+    normalized_points: Sequence[Point2],
+    elevations_m: Sequence[float | None] | None,
+    fallback_m: float,
+) -> list[float]:
+    values = list(elevations_m or [])
+    if values and len(values) == len(source_points) and len(source_points) > 1:
+        if math.dist(
+            (float(source_points[0][0]), float(source_points[0][1])),
+            (float(source_points[-1][0]), float(source_points[-1][1])),
+        ) <= 1e-6:
+            values.pop()
+    cleaned_source = clean_ring(source_points)
+    if len(values) == len(normalized_points) and len(cleaned_source) == len(normalized_points):
+        # Ear clipping normalizes every ring to CCW; reverse sampled heights too.
+        if signed_area(cleaned_source) < 0:
+            values.reverse()
+        return _height_samples(normalized_points, values, fallback_m)
+    return [float(fallback_m)] * len(normalized_points)
+
+
 def polygon_surface_mesh(
     points: Sequence[Sequence[float]],
     elevations_m: Sequence[float | None] | None,
@@ -129,7 +151,7 @@ def polygon_surface_mesh(
     elevation_offset_m: float = 0.0,
 ) -> tuple[list[Point3], list[int]]:
     ring, triangles = triangulate_ring(points)
-    heights = _height_samples(ring, elevations_m, fallback_elevation_m)
+    heights = _aligned_polygon_heights(points, ring, elevations_m, fallback_elevation_m)
     vertices = [
         (
             (point[0] - tile_origin_m[0]) * 100.0,
@@ -151,7 +173,7 @@ def extruded_building_mesh(
     if not math.isfinite(height_m) or height_m <= 0:
         raise ValueError("Building height must be positive and finite")
     ring, roof_triangles = triangulate_ring(points)
-    heights = _height_samples(ring, elevations_m, fallback_elevation_m)
+    heights = _aligned_polygon_heights(points, ring, elevations_m, fallback_elevation_m)
     count = len(ring)
     bottom: list[Point3] = []
     top: list[Point3] = []
