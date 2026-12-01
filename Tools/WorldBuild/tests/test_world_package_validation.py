@@ -85,6 +85,30 @@ def valid_package():
 
 
 class WorldPackageValidationTests(unittest.TestCase):
+    def test_malformed_json_field_types_fail_closed_without_crashing(self):
+        mutations = [
+            lambda p: p["features"][0]["properties"].update({"category": []}),
+            lambda p: p["features"][0]["properties"].update({"osm_type": []}),
+            lambda p: p["features"][0]["geometry"].update({"type": []}),
+            lambda p: p["features"][0]["properties"].update({"height_source": []}),
+            lambda p: p["features"][0]["properties"].update({"base_elevation_source": []}),
+            lambda p: p["features"][0]["properties"].update({"surface_model_kind": []}),
+        ]
+        for mutate in mutations:
+            with self.subTest(mutate=mutate):
+                package = valid_package()
+                mutate(package)
+                report = validate_world_package(package, MANIFEST)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertTrue(report["errors"])
+
+    def test_malformed_manifest_bbox_fails_closed(self):
+        manifest = copy.deepcopy(MANIFEST)
+        manifest["area_of_interest"] = None
+        report = validate_world_package(valid_package(), manifest)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("Manifest area_of_interest" in error for error in report["errors"]))
+
     def test_valid_package_passes_contract_checks(self):
         report = validate_world_package(valid_package(), MANIFEST)
         self.assertEqual(report["status"], "PASS", report["errors"])
