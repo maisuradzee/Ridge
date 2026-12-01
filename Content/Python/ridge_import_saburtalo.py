@@ -296,6 +296,7 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
 
 
 def import_buildings(features, buckets, counters):
+    counters["building_base_elevation_sources"] = Counter()
     for feature in features:
         props = feature.get("properties") or {}
         if props.get("category") != "building":
@@ -311,14 +312,35 @@ def import_buildings(features, buckets, counters):
                 math.floor(float(center[0]) / TILE_SIZE_M) * TILE_SIZE_M,
                 math.floor(float(center[1]) / TILE_SIZE_M) * TILE_SIZE_M,
             )
+            elevation_samples = props.get("surface_elevations_m")
+            building_fallback_z = surface_z(props)
+            facade_props = dict(props)
+            if props.get("surface_model_kind") == "DSM":
+                # DSM samples may be rooftop elevations. Use the explicitly tagged local road-grade estimate.
+                building_fallback_z = float(
+                    props.get("base_elevation_m")
+                    if isinstance(props.get("base_elevation_m"), (int, float))
+                    else (
+                        float(props.get("surface_elevation_m")) - height
+                        if isinstance(props.get("surface_elevation_m"), (int, float))
+                        else 0.0
+                    )
+                )
+                elevation_samples = [building_fallback_z] * len(polygon)
+                facade_props["surface_elevation_m"] = building_fallback_z
+                facade_props["surface_elevations_m"] = elevation_samples
             vertices, triangles = extruded_building_mesh(
-                polygon, props.get("surface_elevations_m"), height, origin, surface_z(props)
+                polygon, elevation_samples, height, origin, building_fallback_z
             )
             add_mesh(buckets, "building_shell", center[0], center[1], vertices, triangles)
             counters["building_meshes"] += 1
             counters["building_floors_estimated"] += int(round(float(props.get("levels") or height / 3.1)))
-            add_facade_details(buckets, props, polygon[:-1] if len(polygon) > 1 and polygon[0] == polygon[-1] else polygon,
-                               origin, height, counters)
+            counters["building_base_elevation_sources"][str(props.get("base_elevation_source") or "surface_or_flat_fallback")] += 1
+            add_facade_details(
+                buckets, facade_props,
+                polygon[:-1] if len(polygon) > 1 and polygon[0] == polygon[-1] else polygon,
+                origin, height, counters
+            )
         except Exception as exc:
             counters["skipped_buildings"] += 1
             counters["geometry_warnings"] += 1
@@ -477,14 +499,18 @@ def import_trees_poi(features, buckets, counters):
             counters["tree_proxies"] += 1
             if counters["tree_proxies"] >= MAX_TREES:
                 continue
-        elif kind == "poi":
+        elif kind == "poi" or (kind == "building" and props.get("poi_kind")):
             local = props.get("center_local_m") or props.get("local_geometry")
             if not isinstance(local, list) or len(local) < 2:
                 continue
             if not isinstance(local[0], (int, float)):
                 continue
             x, y = float(local[0]), float(local[1])
-            z = surface_z(props)
+            z = (
+                float(props.get("base_elevation_m"))
+                if kind == "building" and isinstance(props.get("base_elevation_m"), (int, float))
+                else surface_z(props)
+            )
             # Low-profile location anchor; final map labels and POI interaction are separate gameplay systems.
             add_vertical_cylinder(buckets, "poi", x, y, z + 0.05, 0.28, 1.8)
             counters["poi_anchors"] += 1
