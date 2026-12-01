@@ -180,6 +180,12 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertEqual(worldbuild.classify({"highway": "bus_stop"}, True, False), "poi")
         self.assertEqual(worldbuild.classify({"shop": "supermarket"}, True, False), "poi")
 
+    def test_riverbank_polygon_is_classified_as_water(self) -> None:
+        self.assertEqual(
+            worldbuild.classify({"waterway": "riverbank"}, False, True),
+            "water",
+        )
+
     def test_waterway_lines_have_separate_width_metadata(self) -> None:
         element = {
             "type": "way",
