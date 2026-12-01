@@ -174,6 +174,29 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertEqual(props["base_elevation_source"], "declared_dtm_building_footprint_median")
         self.assertAlmostEqual(props["base_elevation_m"], 452.3)
 
+    def test_classifier_includes_every_amenity_tourism_and_highway_bus_stop_as_poi(self) -> None:
+        self.assertEqual(worldbuild.classify({"amenity": "restaurant"}, True, False), "poi")
+        self.assertEqual(worldbuild.classify({"tourism": "museum"}, True, False), "poi")
+        self.assertEqual(worldbuild.classify({"highway": "bus_stop"}, True, False), "poi")
+        self.assertEqual(worldbuild.classify({"shop": "supermarket"}, True, False), "poi")
+
+    def test_waterway_lines_have_separate_width_metadata(self) -> None:
+        element = {
+            "type": "way",
+            "id": 505,
+            "tags": {"waterway": "stream", "width": "4 m"},
+            "geometry": [
+                {"lon": 1.0, "lat": 1.0},
+                {"lon": 1.1, "lat": 1.1},
+            ],
+        }
+        feature = worldbuild.build_feature(
+            element, IdentityTransformer(), 0.0, 0.0, self.manifest
+        )
+        self.assertEqual(feature["properties"]["category"], "waterway")
+        self.assertEqual(feature["properties"]["width_m"], 4.0)
+        self.assertEqual(feature["properties"]["waterway_kind"], "stream")
+
     def test_classifier_distinguishes_buildings_roads_and_parks(self) -> None:
         self.assertEqual(worldbuild.classify({"building": "yes"}, False, True), "building")
         self.assertEqual(worldbuild.classify({"highway": "residential"}, False, False), "road")
