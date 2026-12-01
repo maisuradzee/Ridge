@@ -101,7 +101,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("building_polygon_extrusion", "def extruded_building_mesh" in helper,
         "Buildings use real polygon footprints and vertical walls")
     add("terrain_draped_roads", "def road_strip_mesh" in helper and
-        "ground_elevations_m" in prepare and "--dem" in prepare,
+        "surface_elevations_m" in prepare and "--dem" in prepare,
         "Roads follow per-vertex terrain elevations")
     add("tile_chunking", "TILE_SIZE_M = 256.0" in importer and
         "def new_bucket" in importer and "spawn_mesh_chunks" in importer,
