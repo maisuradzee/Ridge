@@ -1,0 +1,32 @@
+from pathlib import Path
+import unittest
+
+from Tools.WorldBuild.validate_worldbuild import validate_worldbuild
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class WorldBuildStaticValidationTests(unittest.TestCase):
+    def test_procedural_world_build_contracts_are_wired(self):
+        report = validate_worldbuild(ROOT)
+        self.assertEqual(report["status"], "STATIC_PASS", report["checks_detail"])
+        self.assertGreaterEqual(report["checks"], 20)
+        self.assertEqual(report["ue_build_status"], "NOT_RUN_STATIC_ONLY")
+        self.assertEqual(report["ue_editor_import_status"], "NOT_RUN_STATIC_ONLY")
+
+    def test_static_validator_keeps_real_editor_gates_explicit(self):
+        report = validate_worldbuild(ROOT)
+        self.assertEqual(report["runtime_status"], "NOT_RUN_STATIC_ONLY")
+        self.assertTrue(any(
+            item["id"] == "mesh_navigation_collision" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+
+    def test_missing_project_root_fails_closed(self):
+        report = validate_worldbuild(ROOT / "missing-root")
+        self.assertEqual(report["status"], "FAIL")
+        self.assertGreater(report["failed"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
