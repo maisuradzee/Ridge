@@ -590,7 +590,6 @@ def main() -> int:
             "height_estimates_are_not_survey_data": True,
             "surface_elevation_source": str(args.dem) if args.dem else "not_sampled",
             "surface_model_kind": args.elevation_model if args.dem else "not_available",
-        **building_base_summary,
             "building_base_elevation_policy": "DTM_direct_or_nearby_road_surface_estimate_for_DSM",
         },
         "features": features,
@@ -618,6 +617,7 @@ def main() -> int:
             1 for f in features if str(f["properties"].get("surface_elevation_source", "")).startswith("declared_")
         ),
         "surface_model_kind": args.elevation_model if args.dem else "not_available",
+        **building_base_summary,
         "source_crs": coords["source_crs"],
         "projected_crs": coords["projected_crs"],
         "world_origin": package["metadata"]["world_origin"],
