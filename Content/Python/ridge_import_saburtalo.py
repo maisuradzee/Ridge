@@ -1,35 +1,65 @@
-# RIDGE Saburtalo editor-only blockout importer.
-# Run from Unreal Editor: Tools -> Execute Python Script.
-# This is an authoring script; it is not a runtime gameplay dependency.
+# RIDGE Saburtalo World Partition importer — UE 5.8 editor-only.
+# Builds chunked, real polygon meshes. Run through Tools -> Execute Python Script.
 
 import json
 import math
 import os
+import sys
 from collections import Counter
 from datetime import datetime, timezone
 
 import unreal
 
-RUN_TAG = "RIDGE_WORLD_BUILD_SABURTALO"
+PROJECT_ROOT = unreal.Paths.project_dir()
+WORLD_PACKAGE = os.path.join(
+    PROJECT_ROOT, "RIDGE_GIS", "Data", "WorldBuild", "generated", "saburtalo_world.geojson"
+)
+REPORT_PATH = os.path.join(
+    PROJECT_ROOT, "RIDGE_GIS", "Data", "QA", "ridge_saburtalo_worldbuild_report.json"
+)
+MANIFEST_PATH = os.path.join(
+    PROJECT_ROOT, "Tools", "WorldBuild", "saburtalo_world_manifest.json"
+)
+sys.path.insert(0, os.path.join(PROJECT_ROOT, "Tools", "WorldBuild"))
+from mesh_geometry import (
+    extruded_building_mesh,
+    merge_mesh,
+    polygon_surface_mesh,
+    road_strip_mesh,
+    tile_key,
+)
+
 MAP_PATH = "/Game/Maps/Saburtalo_Blockout/SB_Blockout_01"
-CUBE_PATH = "/Engine/BasicShapes/Cube"
-SPHERE_PATH = "/Engine/BasicShapes/Sphere"
-MAX_BUILDINGS = 6000
-MAX_ROAD_SEGMENTS = 6000
-MAX_SIDEWALK_SEGMENTS = 9000
-MAX_GREEN_AREAS = 600
-MAX_POI = 1000
-MAX_TREES = 1000
-MAX_RAIL_SEGMENTS = 1500
-CM_PER_M = 100.0
+RUN_TAG = "RIDGE_WORLD_BUILD_SABURTALO"
+ENV_TAG = "RIDGE_WORLD_ENV_SABURTALO"
+TILE_SIZE_M = 256.0
+MAX_BUILDINGS = 12000
+MAX_ROAD_SEGMENTS = 50000
+MAX_POI = 10000
+MAX_TREES = 10000
+MAX_FACADE_WINDOWS = 90000
+MAX_BALCONIES = 16000
+MAX_STREETLIGHTS = 4000
+ROAD_CLASSES_WITH_SIDEWALKS = {
+    "primary", "secondary", "tertiary", "residential",
+    "unclassified", "service", "living_street",
+}
+MAJOR_ROAD_CLASSES = {"motorway", "trunk", "primary", "secondary", "tertiary"}
 
-
-def project_root():
-    return unreal.Paths.project_dir()
-
-
-def project_file(*parts):
-    return os.path.join(project_root(), *parts)
+MATERIAL_SPECS = {
+    "building_shell": ("M_Ridge_Concrete", (0.46, 0.43, 0.38), 0.86),
+    "building_windows": ("M_Ridge_Glass", (0.035, 0.085, 0.115), 0.20),
+    "balconies": ("M_Ridge_Balcony", (0.58, 0.55, 0.49), 0.78),
+    "roads": ("M_Ridge_Asphalt", (0.065, 0.075, 0.082), 0.94),
+    "sidewalks": ("M_Ridge_Sidewalk", (0.31, 0.30, 0.28), 0.90),
+    "road_markings": ("M_Ridge_RoadMarking", (0.78, 0.75, 0.66), 0.82),
+    "rail": ("M_Ridge_Rail", (0.105, 0.115, 0.12), 0.38),
+    "green": ("M_Ridge_GroundGreen", (0.105, 0.17, 0.085), 0.96),
+    "water": ("M_Ridge_Water", (0.035, 0.115, 0.16), 0.22),
+    "trees": ("M_Ridge_Foliage", (0.075, 0.16, 0.065), 0.96),
+    "streetlights": ("M_Ridge_StreetFurniture", (0.16, 0.17, 0.17), 0.48),
+    "poi": ("M_Ridge_POI", (0.75, 0.35, 0.08), 0.55),
+}
 
 
 def read_json(path):
@@ -39,411 +69,639 @@ def read_json(path):
         return json.load(handle)
 
 
-def editor_actor_subsystem():
-    subsystem_type = getattr(unreal, "EditorActorSubsystem", None)
-    if subsystem_type is not None:
-        return unreal.get_editor_subsystem(subsystem_type)
-    raise RuntimeError("UE 5.8 EditorActorSubsystem is unavailable. Check editor scripting support.")
-
-
 def ensure_target_map():
     editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    asset_path = MAP_PATH + ".SB_Blockout_01"
-    if unreal.EditorAssetLibrary.does_asset_exist(asset_path):
+    object_path = MAP_PATH + ".SB_Blockout_01"
+    if unreal.EditorAssetLibrary.does_asset_exist(object_path):
         if not editor.load_level(MAP_PATH):
-            raise RuntimeError("Could not load " + MAP_PATH)
+            raise RuntimeError("Could not load existing map " + MAP_PATH)
         return "loaded_existing"
-    # Avoid losing work in an open map. Save dirty packages before switching to a new map.
-    saved = unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
-    if not saved:
-        raise RuntimeError("Could not save dirty editor packages; refusing to switch maps.")
+    if not unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True):
+        raise RuntimeError("Could not save dirty editor packages; map switch cancelled.")
     if not editor.new_level(MAP_PATH, True):
         raise RuntimeError("Could not create World Partition map " + MAP_PATH)
     return "created_world_partition"
 
 
-def tagged_for_this_import(actor):
+def actor_tags(actor):
     try:
-        tags = actor.get_editor_property("tags")
-        return any(str(tag) == RUN_TAG for tag in tags)
+        return [str(tag) for tag in actor.get_editor_property("tags")]
     except Exception:
-        return False
+        return []
 
 
 def clear_previous_import(actor_api):
     removed = 0
     for actor in actor_api.get_all_level_actors():
-        if tagged_for_this_import(actor):
+        if RUN_TAG in actor_tags(actor):
             if actor_api.destroy_actor(actor):
                 removed += 1
     return removed
 
 
-def make_actor(actor_api, mesh, x_m, y_m, z_m, length_m, width_m, height_m, yaw=0.0, label="RIDGE_PROXY", kind="GENERIC", osm_id=""):
-    actor = actor_api.spawn_actor_from_class(
-        unreal.StaticMeshActor,
-        unreal.Vector(x_m * CM_PER_M, y_m * CM_PER_M, z_m * CM_PER_M),
-        unreal.Rotator(0.0, yaw, 0.0),
-    )
-    if actor is None:
-        raise RuntimeError("Failed to spawn StaticMeshActor: " + label)
-    component = actor.get_editor_property("static_mesh_component")
-    component.set_static_mesh(mesh)
-    if kind.startswith(("GREEN", "WATER", "POI", "TREE")):
-        component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-    actor.set_actor_scale3d(unreal.Vector(
-        max(length_m, 0.05),
-        max(width_m, 0.05),
-        max(height_m, 0.05),
-    ))
-    actor.set_actor_label(str(label)[:96], mark_dirty=True)
-    actor.set_editor_property("tags", [
-        unreal.Name(RUN_TAG),
-        unreal.Name("RIDGE:" + kind),
-        unreal.Name("OSM:" + str(osm_id)),
-    ])
-    return actor
-
-
-def polygon_box(points):
-    pts = [(float(p[0]), float(p[1])) for p in points[:-1] if len(p) >= 2]
-    if len(pts) < 3:
-        return None
-    cx = sum(p[0] for p in pts) / len(pts)
-    cy = sum(p[1] for p in pts) / len(pts)
-    cxx = sum((p[0] - cx) ** 2 for p in pts) / len(pts)
-    cyy = sum((p[1] - cy) ** 2 for p in pts) / len(pts)
-    cxy = sum((p[0] - cx) * (p[1] - cy) for p in pts) / len(pts)
-    angle = 0.5 * math.atan2(2.0 * cxy, cxx - cyy)
-    ux, uy = math.cos(angle), math.sin(angle)
-    vx, vy = -uy, ux
-    pu = [p[0] * ux + p[1] * uy for p in pts]
-    pv = [p[0] * vx + p[1] * vy for p in pts]
-    min_u, max_u = min(pu), max(pu)
-    min_v, max_v = min(pv), max(pv)
-    center_u = (min_u + max_u) * 0.5
-    center_v = (min_v + max_v) * 0.5
-    center_x = center_u * ux + center_v * vx
-    center_y = center_u * uy + center_v * vy
-    length = max_u - min_u
-    width = max_v - min_v
-    yaw = math.degrees(angle)
-    if width > length:
-        length, width = width, length
-        yaw += 90.0
-    return center_x, center_y, max(length, 2.0), max(width, 2.0), yaw
-
-
-def points_for_feature(props):
+def feature_polygon(props):
     local = props.get("local_geometry")
-    if not isinstance(local, list):
-        return []
-    if local and isinstance(local[0], (int, float)):
-        return [local]
-    if local and isinstance(local[0], list) and len(local[0]) >= 2 and isinstance(local[0][0], (int, float)):
-        return local
-    if local and isinstance(local[0], list):
+    if not isinstance(local, list) or not local:
+        return None
+    if isinstance(local[0], list) and local[0] and isinstance(local[0][0], (int, float)):
         return local[0]
+    return None
+
+
+def feature_line(props):
+    local = props.get("local_geometry")
+    if not isinstance(local, list) or len(local) < 2:
+        return []
+    if isinstance(local[0], list) and len(local[0]) >= 2 and isinstance(local[0][0], (int, float)):
+        return local
     return []
 
 
-def ground_elevation(props, point_index=None):
-    samples = props.get("ground_elevations_m")
-    if isinstance(samples, list) and samples:
-        if point_index is not None and 0 <= point_index < len(samples):
-            value = samples[point_index]
-            if isinstance(value, (int, float)):
-                return float(value)
-        values = [float(v) for v in samples if isinstance(v, (int, float))]
-        if values:
-            values.sort()
-            return values[len(values) // 2]
+def ground_z(props, index=None):
+    samples = props.get("ground_elevations_m") or []
+    if index is not None and 0 <= index < len(samples):
+        value = samples[index]
+        if isinstance(value, (int, float)) and math.isfinite(float(value)):
+            return float(value)
     value = props.get("ground_elevation_m")
-    return float(value) if isinstance(value, (int, float)) else 0.0
+    if isinstance(value, (int, float)) and math.isfinite(float(value)):
+        return float(value)
+    valid = [float(v) for v in samples if isinstance(v, (int, float)) and math.isfinite(float(v))]
+    if valid:
+        valid.sort()
+        return valid[len(valid) // 2]
+    return 0.0
 
 
 def feature_name(props, fallback):
     tags = props.get("tags") or {}
     name = tags.get("name") or tags.get("name:ka") or tags.get("ref") or fallback
-    return str(name).replace("/", "-").replace("\\", "-")[:70]
+    return str(name).replace("/", "-").replace("\\", "-")[:72]
 
 
-def create_buildings(actor_api, cube, features, spawned):
-    count = 0
+def new_bucket(buckets, kind, x_m, y_m):
+    tx, ty = tile_key(float(x_m), float(y_m), TILE_SIZE_M)
+    key = (tx, ty, kind)
+    if key not in buckets:
+        buckets[key] = {
+            "vertices": [],
+            "triangles": [],
+            "origin": (tx * TILE_SIZE_M, ty * TILE_SIZE_M),
+        }
+    return buckets[key]
+
+
+def add_mesh(buckets, kind, x_m, y_m, vertices, triangles):
+    if not vertices or not triangles:
+        return
+    bucket = new_bucket(buckets, kind, x_m, y_m)
+    merge_mesh(bucket["vertices"], bucket["triangles"], vertices, triangles)
+
+
+def add_vertical_cylinder(buckets, kind, x_m, y_m, z_m, radius_m, height_m, sides=8):
+    tile = (math.floor(x_m / TILE_SIZE_M) * TILE_SIZE_M, math.floor(y_m / TILE_SIZE_M) * TILE_SIZE_M)
+    vertices = []
+    triangles = []
+    for ring_z in (z_m, z_m + height_m):
+        for i in range(sides):
+            angle = 2.0 * math.pi * i / sides
+            vertices.append((
+                (x_m - tile[0] + math.cos(angle) * radius_m) * 100.0,
+                (y_m - tile[1] + math.sin(angle) * radius_m) * 100.0,
+                ring_z * 100.0,
+            ))
+    for i in range(sides):
+        nxt = (i + 1) % sides
+        triangles.extend((i, nxt, sides + nxt, i, sides + nxt, sides + i))
+    add_mesh(buckets, kind, x_m, y_m, vertices, triangles)
+
+
+def add_cone(buckets, kind, x_m, y_m, z_m, radius_m, height_m, sides=8):
+    tile = (math.floor(x_m / TILE_SIZE_M) * TILE_SIZE_M, math.floor(y_m / TILE_SIZE_M) * TILE_SIZE_M)
+    vertices = []
+    for i in range(sides):
+        angle = 2.0 * math.pi * i / sides
+        vertices.append((
+            (x_m - tile[0] + math.cos(angle) * radius_m) * 100.0,
+            (y_m - tile[1] + math.sin(angle) * radius_m) * 100.0,
+            z_m * 100.0,
+        ))
+    vertices.append(((x_m - tile[0]) * 100.0, (y_m - tile[1]) * 100.0, (z_m + height_m) * 100.0))
+    triangles = []
+    tip = sides
+    for i in range(sides):
+        triangles.extend((i, (i + 1) % sides, tip))
+    add_mesh(buckets, kind, x_m, y_m, vertices, triangles)
+
+
+def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters):
+    tags = props.get("tags") or {}
+    building_kind = (tags.get("building") or "").lower()
+    levels_value = props.get("levels")
+    try:
+        floors = int(round(float(levels_value))) if levels_value is not None else int(round(height_m / 3.1))
+    except (TypeError, ValueError):
+        floors = int(round(height_m / 3.1))
+    floors = max(1, min(floors, 32))
+    floor_height = height_m / floors
+    elevations = props.get("ground_elevations_m") or []
+    if len(elevations) == len(polygon) + 1:
+        elevations = elevations[:-1]
+    if len(elevations) != len(polygon):
+        fallback = ground_z(props)
+        elevations = [fallback] * len(polygon)
+
+    building_is_residential = building_kind in {
+        "apartments", "residential", "house", "dormitory", "terrace"
+    }
+
+    # Windows are placed on every sufficiently long exterior edge and are merged per 256 m tile.
+    for edge_i in range(len(polygon)):
+        a = polygon[edge_i]
+        b = polygon[(edge_i + 1) % len(polygon)]
+        dx, dy = float(b[0]) - float(a[0]), float(b[1]) - float(a[1])
+        length = math.hypot(dx, dy)
+        if length < 5.0:
+            continue
+        nx, ny = dy / length, -dx / length
+        window_count = max(1, min(12, int(length / 3.2)))
+        window_width = min(1.35, (length / window_count) * 0.55)
+        z_base = (float(elevations[edge_i]) + float(elevations[(edge_i + 1) % len(polygon)])) * 0.5
+        for floor in range(floors):
+            if floor_height < 2.2:
+                continue
+            sill = 0.85 if floor == 0 else 0.72
+            window_h = min(1.55, max(0.9, floor_height * 0.52))
+            center_z = z_base + floor * floor_height + sill + window_h * 0.5
+            for j in range(window_count):
+                if counters["facade_windows"] >= MAX_FACADE_WINDOWS:
+                    return
+                along = (j + 0.5) / window_count
+                cx = float(a[0]) + dx * along + nx * 0.035
+                cy = float(a[1]) + dy * along + ny * 0.035
+                half = window_width * 0.5
+                half_h = window_h * 0.5
+                local = [
+                    ((cx - dx / length * half - tile_origin[0]) * 100.0,
+                     (cy - dy / length * half - tile_origin[1]) * 100.0,
+                     (center_z - half_h) * 100.0),
+                    ((cx + dx / length * half - tile_origin[0]) * 100.0,
+                     (cy + dy / length * half - tile_origin[1]) * 100.0,
+                     (center_z - half_h) * 100.0),
+                    ((cx + dx / length * half - tile_origin[0]) * 100.0,
+                     (cy + dy / length * half - tile_origin[1]) * 100.0,
+                     (center_z + half_h) * 100.0),
+                    ((cx - dx / length * half - tile_origin[0]) * 100.0,
+                     (cy - dy / length * half - tile_origin[1]) * 100.0,
+                     (center_z + half_h) * 100.0),
+                ]
+                add_mesh(buckets, "building_windows", cx, cy, local, [0, 1, 2, 0, 2, 3])
+                counters["facade_windows"] += 1
+
+                if building_is_residential and (j % 3 == 1) and counters["balconies"] < MAX_BALCONIES:
+                    balcony_depth = 0.72
+                    bx, by = cx + nx * 0.35, cy + ny * 0.35
+                    base_z = z_base + floor * floor_height + 0.72
+                    slab = [
+                        ((bx - dx / length * half - nx * balcony_depth * 0.5 - tile_origin[0]) * 100.0,
+                         (by - dy / length * half - ny * balcony_depth * 0.5 - tile_origin[1]) * 100.0,
+                         base_z * 100.0),
+                        ((bx + dx / length * half - nx * balcony_depth * 0.5 - tile_origin[0]) * 100.0,
+                         (by + dy / length * half - ny * balcony_depth * 0.5 - tile_origin[1]) * 100.0,
+                         base_z * 100.0),
+                        ((bx + dx / length * half + nx * balcony_depth * 0.5 - tile_origin[0]) * 100.0,
+                         (by + dy / length * half + ny * balcony_depth * 0.5 - tile_origin[1]) * 100.0,
+                         base_z * 100.0),
+                        ((bx - dx / length * half + nx * balcony_depth * 0.5 - tile_origin[0]) * 100.0,
+                         (by - dy / length * half + ny * balcony_depth * 0.5 - tile_origin[1]) * 100.0,
+                         base_z * 100.0),
+                    ]
+                    add_mesh(buckets, "balconies", bx, by, slab, [0, 1, 2, 0, 2, 3])
+                    counters["balconies"] += 1
+
+
+def import_buildings(features, buckets, counters):
     for feature in features:
         props = feature.get("properties") or {}
         if props.get("category") != "building":
             continue
-        rings = props.get("local_geometry") or []
-        if not rings or not isinstance(rings[0], list):
+        polygon = feature_polygon(props)
+        if not polygon:
+            counters["skipped_buildings"] += 1
             continue
-        box = polygon_box(rings[0])
-        if not box:
-            continue
-        x, y, length, width, yaw = box
-        height = float(props.get("height_m") or 9.3)
-        base_z = ground_elevation(props)
-        osm_id = str(props.get("osm_id", ""))
-        label = "BLDG_" + feature_name(props, osm_id)
-        make_actor(
-            actor_api, cube, x, y, base_z + height * 0.5,
-            length, width, height, yaw, label, "BUILDING_MASSING", osm_id,
-        )
-        count += 1
-        if count >= MAX_BUILDINGS:
+        try:
+            height = float(props.get("height_m") or 9.3)
+            center = props.get("center_local_m") or polygon[0]
+            origin = (
+                math.floor(float(center[0]) / TILE_SIZE_M) * TILE_SIZE_M,
+                math.floor(float(center[1]) / TILE_SIZE_M) * TILE_SIZE_M,
+            )
+            vertices, triangles = extruded_building_mesh(
+                polygon, props.get("ground_elevations_m"), height, origin, ground_z(props)
+            )
+            add_mesh(buckets, "building_shell", center[0], center[1], vertices, triangles)
+            counters["building_meshes"] += 1
+            counters["building_floors_estimated"] += int(round(float(props.get("levels") or height / 3.1)))
+            add_facade_details(buckets, props, polygon[:-1] if len(polygon) > 1 and polygon[0] == polygon[-1] else polygon,
+                               origin, height, counters)
+        except Exception as exc:
+            counters["skipped_buildings"] += 1
+            counters["geometry_warnings"] += 1
+            unreal.log_warning("RIDGE skipped malformed building " + str(props.get("osm_id", "")) + ": " + str(exc))
+        if counters["building_meshes"] >= MAX_BUILDINGS:
             break
-    spawned["building_massing"] = count
 
 
-def create_roads(actor_api, cube, features, spawned):
-    road_count = 0
-    sidewalk_count = 0
-    classes_with_sidewalks = {
-        "primary", "secondary", "tertiary", "residential",
-        "unclassified", "service", "living_street",
-    }
+def import_roads_and_rail(features, buckets, counters):
+    for feature in features:
+        props = feature.get("properties") or {}
+        category = props.get("category")
+        if category not in {"road", "rail"}:
+            continue
+        path = feature_line(props)
+        if len(path) < 2:
+            continue
+        tags = props.get("tags") or {}
+        heights = props.get("ground_elevations_m") or []
+        if len(heights) != len(path):
+            heights = [ground_z(props)] * len(path)
+
+        if category == "road":
+            width = float(props.get("width_m") or 6.0)
+            road_class = props.get("road_class") or tags.get("highway") or "unclassified"
+            road_kind = "roads"
+            for index in range(len(path) - 1):
+                if counters["road_segments"] >= MAX_ROAD_SEGMENTS:
+                    break
+                a, b = path[index], path[index + 1]
+                if math.hypot(float(b[0]) - float(a[0]), float(b[1]) - float(a[1])) < 1.0:
+                    continue
+                mid_x = (float(a[0]) + float(b[0])) * 0.5
+                mid_y = (float(a[1]) + float(b[1])) * 0.5
+                origin = (
+                    math.floor(mid_x / TILE_SIZE_M) * TILE_SIZE_M,
+                    math.floor(mid_y / TILE_SIZE_M) * TILE_SIZE_M,
+                )
+                verts, tris = road_strip_mesh([a, b], [heights[index], heights[index + 1]],
+                                              width, origin, ground_z(props), vertical_offset_m=0.06)
+                add_mesh(buckets, road_kind, mid_x, mid_y, verts, tris)
+                counters["road_segments"] += 1
+
+                if road_class in ROAD_CLASSES_WITH_SIDEWALKS:
+                    for side in (-1.0, 1.0):
+                        sv, st = road_strip_mesh(
+                            [a, b], [heights[index], heights[index + 1]],
+                            1.7, origin, ground_z(props),
+                            lateral_offset_m=side * (width * 0.5 + 0.95),
+                            vertical_offset_m=0.18,
+                        )
+                        add_mesh(buckets, "sidewalks", mid_x, mid_y, sv, st)
+                        counters["sidewalk_segments"] += 1
+
+                if road_class in MAJOR_ROAD_CLASSES:
+                    mv, mt = road_strip_mesh(
+                        [a, b], [heights[index], heights[index + 1]],
+                        0.12, origin, ground_z(props), vertical_offset_m=0.145,
+                    )
+                    add_mesh(buckets, "road_markings", mid_x, mid_y, mv, mt)
+
+                # Street furniture is sparse and deterministic; one light every ~40 m on major roads.
+                if road_class in {"trunk", "primary", "secondary"} and int(props.get("osm_id", 0)) % 3 == 0:
+                    if counters["streetlights"] < MAX_STREETLIGHTS and index % 4 == 0:
+                        px, py = mid_x + (width * 0.5 + 1.8), mid_y
+                        add_vertical_cylinder(buckets, "streetlights", px, py, (heights[index] + heights[index + 1]) * 0.5, 0.095, 6.0)
+                        add_vertical_cylinder(buckets, "streetlights", px + 0.65, py, (heights[index] + heights[index + 1]) * 0.5 + 5.6, 0.11, 0.18)
+                        counters["streetlights"] += 1
+
+        else:
+            if tags.get("tunnel") in {"yes", "true", "1"} or tags.get("location") == "underground":
+                counters["underground_rail_skipped"] += 1
+                continue
+            for index in range(len(path) - 1):
+                a, b = path[index], path[index + 1]
+                mid_x = (float(a[0]) + float(b[0])) * 0.5
+                mid_y = (float(a[1]) + float(b[1])) * 0.5
+                origin = (
+                    math.floor(mid_x / TILE_SIZE_M) * TILE_SIZE_M,
+                    math.floor(mid_y / TILE_SIZE_M) * TILE_SIZE_M,
+                )
+                segment = [a, b]
+                segment_z = [heights[index], heights[index + 1]]
+                for offset in (-0.7175, 0.7175):
+                    rv, rt = road_strip_mesh(segment, segment_z, 0.14, origin, ground_z(props),
+                                             lateral_offset_m=offset, vertical_offset_m=0.23)
+                    add_mesh(buckets, "rail", mid_x, mid_y, rv, rt)
+                bed_v, bed_t = road_strip_mesh(segment, segment_z, 1.9, origin, ground_z(props),
+                                               vertical_offset_m=0.12)
+                add_mesh(buckets, "rail", mid_x, mid_y, bed_v, bed_t)
+                counters["rail_segments"] += 1
+
+
+def import_green_water(features, buckets, counters):
+    for feature in features:
+        props = feature.get("properties") or {}
+        kind = props.get("category")
+        if kind not in {"green", "water"}:
+            continue
+        polygon = feature_polygon(props)
+        if not polygon:
+            continue
+        center = props.get("center_local_m") or polygon[0]
+        origin = (
+            math.floor(float(center[0]) / TILE_SIZE_M) * TILE_SIZE_M,
+            math.floor(float(center[1]) / TILE_SIZE_M) * TILE_SIZE_M,
+        )
+        try:
+            vertices, triangles = polygon_surface_mesh(
+                polygon,
+                props.get("ground_elevations_m"),
+                origin,
+                ground_z(props),
+                elevation_offset_m=0.18 if kind == "water" else 0.02,
+            )
+            add_mesh(buckets, "green" if kind == "green" else "water",
+                     center[0], center[1], vertices, triangles)
+            counters["green_surfaces" if kind == "green" else "water_surfaces"] += 1
+        except Exception as exc:
+            counters["geometry_warnings"] += 1
+            unreal.log_warning("RIDGE skipped invalid " + kind + " polygon " +
+                               str(props.get("osm_id", "")) + ": " + str(exc))
+
+
+def import_trees_poi(features, buckets, counters):
+    for feature in features:
+        props = feature.get("properties") or {}
+        kind = props.get("category")
+        if kind == "tree":
+            point = props.get("local_geometry")
+            if not isinstance(point, list) or len(point) < 2 or not isinstance(point[0], (int, float)):
+                continue
+            x, y, z = float(point[0]), float(point[1]), ground_z(props)
+            add_vertical_cylinder(buckets, "trees", x, y, z, 0.16, 2.2)
+            add_cone(buckets, "trees", x, y, z + 2.0, 1.45, 2.7)
+            counters["tree_proxies"] += 1
+            if counters["tree_proxies"] >= MAX_TREES:
+                continue
+        elif kind == "poi":
+            local = props.get("center_local_m") or props.get("local_geometry")
+            if not isinstance(local, list) or len(local) < 2:
+                continue
+            if not isinstance(local[0], (int, float)):
+                continue
+            x, y = float(local[0]), float(local[1])
+            z = ground_z(props)
+            # Low-profile location anchor; final map labels and POI interaction are separate gameplay systems.
+            add_vertical_cylinder(buckets, "poi", x, y, z + 0.05, 0.28, 1.8)
+            counters["poi_anchors"] += 1
+            if counters["poi_anchors"] >= MAX_POI:
+                continue
+
+
+def ensure_materials():
+    asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+    materials = {}
+    folder = "/Game/Materials/RIDGE_World"
+    if not unreal.EditorAssetLibrary.does_directory_exist(folder):
+        unreal.EditorAssetLibrary.make_directory(folder)
+
+    for kind, (name, rgb, roughness) in MATERIAL_SPECS.items():
+        asset_path = folder + "/" + name
+        material = unreal.EditorAssetLibrary.load_asset(asset_path)
+        if material is None:
+            material = asset_tools.create_asset(
+                name, folder, unreal.Material, unreal.MaterialFactoryNew()
+            )
+            if material is None:
+                raise RuntimeError("Could not create material asset " + asset_path)
+            color_expr = unreal.MaterialEditingLibrary.create_material_expression(
+                material, unreal.MaterialExpressionConstant3Vector, -360, 0
+            )
+            color_expr.set_editor_property(
+                "constant", unreal.LinearColor(float(rgb[0]), float(rgb[1]), float(rgb[2]), 1.0)
+            )
+            if not unreal.MaterialEditingLibrary.connect_material_property(
+                color_expr, "", unreal.MaterialProperty.MP_BASE_COLOR
+            ):
+                raise RuntimeError("Could not connect Base Color for " + name)
+            rough_expr = unreal.MaterialEditingLibrary.create_material_expression(
+                material, unreal.MaterialExpressionConstant, -360, 180
+            )
+            rough_expr.set_editor_property("r", float(roughness))
+            unreal.MaterialEditingLibrary.connect_material_property(
+                rough_expr, "", unreal.MaterialProperty.MP_ROUGHNESS
+            )
+            errors = unreal.MaterialEditingLibrary.recompile_material(material)
+            if errors:
+                unreal.log_warning("RIDGE material compile warning for " + name + ": " + str(errors))
+            unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
+        materials[kind] = material
+    return materials
+
+
+def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report):
+    emitted = 0
+    total_vertices = 0
+    total_triangles = 0
+    for key in sorted(buckets.keys()):
+        tx, ty, kind = key
+        bucket = buckets[key]
+        vertices = bucket["vertices"]
+        triangles = bucket["triangles"]
+        if len(vertices) < 3 or len(triangles) < 3:
+            continue
+        origin = bucket["origin"]
+        actor = actor_api.spawn_actor_from_class(
+            mesh_class,
+            unreal.Vector(origin[0] * 100.0, origin[1] * 100.0, 0.0),
+            unreal.Rotator(0.0, 0.0, 0.0),
+        )
+        if actor is None:
+            raise RuntimeError("Could not spawn procedural world chunk " + str(key))
+        actor.set_actor_label("RIDGE_" + kind.upper() + "_X" + str(tx) + "_Y" + str(ty), mark_dirty=True)
+        actor.set_editor_property("tags", [
+            unreal.Name(RUN_TAG),
+            unreal.Name("RIDGE_SURFACE:" + kind.upper()),
+            unreal.Name("RIDGE_TILE:" + str(tx) + ":" + str(ty)),
+        ])
+        try:
+            actor.set_editor_property("is_spatially_loaded", True)
+        except Exception:
+            pass
+        actor.set_world_material(materials.get(kind))
+        vertices_ue = [unreal.Vector(float(v[0]), float(v[1]), float(v[2])) for v in vertices]
+        collision = kind in {
+            "building_shell", "roads", "sidewalks", "rail", "green"
+        }
+        success = actor.build_world_mesh(vertices_ue, [int(i) for i in triangles], collision)
+        if not success:
+            actor_api.destroy_actor(actor)
+            raise RuntimeError("Procedural mesh build failed for chunk " + str(key))
+        emitted += 1
+        total_vertices += len(vertices)
+        total_triangles += len(triangles) // 3
+    report["mesh_chunk_count"] = emitted
+    report["mesh_vertex_count"] = total_vertices
+    report["mesh_triangle_count"] = total_triangles
+
+
+def ensure_environment(actor_api, actor_class_name, label, location, rotation=None):
+    try:
+        actor_class = getattr(unreal, actor_class_name)
+    except AttributeError:
+        return False
+    for actor in actor_api.get_all_level_actors():
+        if ENV_TAG in actor_tags(actor) and actor.get_class() == actor_class:
+            return False
+    actor = actor_api.spawn_actor_from_class(
+        actor_class,
+        unreal.Vector(float(location[0]), float(location[1]), float(location[2])),
+        rotation or unreal.Rotator(0.0, 0.0, 0.0),
+    )
+    if actor is None:
+        return False
+    actor.set_actor_label(label, mark_dirty=True)
+    actor.set_editor_property("tags", [unreal.Name(ENV_TAG)])
+    return True
+
+
+def build_environment(actor_api):
+    created = Counter()
+    if ensure_environment(actor_api, "SkyAtmosphere", "RIDGE_SkyAtmosphere",
+                          (0, 0, 0)):
+        created["sky_atmosphere"] += 1
+    if ensure_environment(actor_api, "DirectionalLight", "RIDGE_Sun",
+                          (0, 0, 0), unreal.Rotator(-48.0, -32.0, 0.0)):
+        created["directional_light"] += 1
+    if ensure_environment(actor_api, "SkyLight", "RIDGE_SkyLight",
+                          (0, 0, 0)):
+        created["sky_light"] += 1
+    if ensure_environment(actor_api, "ExponentialHeightFog", "RIDGE_AtmosphericHaze",
+                          (0, 0, 0)):
+        created["height_fog"] += 1
+    # Tune environment component defaults only on actors created by this importer.
+    for actor in actor_api.get_all_level_actors():
+        if ENV_TAG not in actor_tags(actor):
+            continue
+        try:
+            component = actor.get_component_by_class(unreal.DirectionalLightComponent)
+            if component:
+                component.set_editor_property("intensity", 65000.0)
+                component.set_editor_property("light_color", unreal.LinearColor(1.0, 0.93, 0.82, 1.0))
+                component.set_editor_property("use_temperature", False)
+        except Exception:
+            pass
+        try:
+            component = actor.get_component_by_class(unreal.ExponentialHeightFogComponent)
+            if component:
+                component.set_editor_property("fog_density", 0.0025)
+                component.set_editor_property("fog_height_falloff", 0.22)
+                component.set_editor_property("enable_volumetric_fog", False)
+        except Exception:
+            pass
+    return dict(created)
+
+
+def place_player_start(actor_api, features):
+    for actor in actor_api.get_all_level_actors():
+        if "RIDGE_SABURTALO_START" in actor_tags(actor):
+            actor_api.destroy_actor(actor)
+
+    has_user_start = any(
+        isinstance(actor, unreal.PlayerStart) and "RIDGE_SABURTALO_START" not in actor_tags(actor)
+        for actor in actor_api.get_all_level_actors()
+    )
+    if has_user_start:
+        return "existing_player_start_preserved"
+
+    best = None
+    best_distance = float("inf")
     for feature in features:
         props = feature.get("properties") or {}
         if props.get("category") != "road":
             continue
-        path = points_for_feature(props)
-        if len(path) < 2:
-            continue
-        tags = props.get("tags") or {}
-        width = max(1.2, float(props.get("width_m") or 6.0))
-        road_class = props.get("road_class") or tags.get("highway") or "unclassified"
-        osm_id = str(props.get("osm_id", ""))
-        name = feature_name(props, osm_id)
-        elevations = props.get("ground_elevations_m") or []
-        for index in range(len(path) - 1):
-            p1, p2 = path[index], path[index + 1]
-            dx, dy = float(p2[0]) - float(p1[0]), float(p2[1]) - float(p1[1])
-            length = math.hypot(dx, dy)
-            if length < 2.0:
-                continue
-            mx, my = (float(p1[0]) + float(p2[0])) * 0.5, (float(p1[1]) + float(p2[1])) * 0.5
-            z1 = float(elevations[index]) if index < len(elevations) else ground_elevation(props)
-            z2 = float(elevations[index + 1]) if index + 1 < len(elevations) else ground_elevation(props)
-            z = (z1 + z2) * 0.5 + 0.04
-            yaw = math.degrees(math.atan2(dy, dx))
-            make_actor(
-                actor_api, cube, mx, my, z,
-                length, width, 0.18, yaw,
-                "ROAD_" + road_class + "_" + str(road_count),
-                "ROAD_" + str(road_class).upper(), osm_id,
-            )
-            road_count += 1
-
-            if road_class in classes_with_sidewalks and sidewalk_count < MAX_SIDEWALK_SEGMENTS:
-                inv = 1.0 / max(length, 0.001)
-                perp_x, perp_y = -dy * inv, dx * inv
-                offset = width * 0.5 + 1.0
-                for side in (-1.0, 1.0):
-                    if sidewalk_count >= MAX_SIDEWALK_SEGMENTS:
-                        break
-                    sx = mx + perp_x * offset * side
-                    sy = my + perp_y * offset * side
-                    make_actor(
-                        actor_api, cube, sx, sy, z + 0.12,
-                        length, 1.8, 0.16, yaw,
-                        "SIDEWALK_" + str(road_count) + "_" + str(int(side)),
-                        "SIDEWALK", osm_id,
-                    )
-                    sidewalk_count += 1
-            if road_count >= MAX_ROAD_SEGMENTS:
-                break
-        if road_count >= MAX_ROAD_SEGMENTS:
-            break
-    spawned["road_segments"] = road_count
-    spawned["sidewalk_segments"] = sidewalk_count
-
-
-def create_rail(actor_api, cube, features, spawned):
-    count = 0
-    for feature in features:
-        props = feature.get("properties") or {}
-        if props.get("category") != "rail":
-            continue
-        tags = props.get("tags") or {}
-        # Avoid drawing underground metro alignments at surface level.
-        if tags.get("tunnel") in {"yes", "true", "1"} or tags.get("location") == "underground":
-            continue
-        path = points_for_feature(props)
-        if len(path) < 2:
-            continue
-        osm_id = str(props.get("osm_id", ""))
-        for index in range(len(path) - 1):
-            p1, p2 = path[index], path[index + 1]
-            dx, dy = float(p2[0]) - float(p1[0]), float(p2[1]) - float(p1[1])
-            length = math.hypot(dx, dy)
-            if length < 3.0:
-                continue
-            mx, my = (float(p1[0]) + float(p2[0])) * 0.5, (float(p1[1]) + float(p2[1])) * 0.5
-            elevations = props.get("ground_elevations_m") or []
-            z1 = float(elevations[index]) if index < len(elevations) and elevations[index] is not None else ground_elevation(props)
-            z2 = float(elevations[index + 1]) if index + 1 < len(elevations) and elevations[index + 1] is not None else ground_elevation(props)
-            yaw = math.degrees(math.atan2(dy, dx))
-            z = (z1 + z2) * 0.5 + 0.25
-            inv = 1.0 / max(length, 0.001)
-            px, py = -dy * inv, dx * inv
-            for side in (-0.7175, 0.7175):
-                make_actor(
-                    actor_api, cube, mx + px * side, my + py * side, z,
-                    length, 0.13, 0.18, yaw,
-                    "RAIL_" + str(count) + "_" + str(int(side * 100)),
-                    "RAIL_PROXY", osm_id,
-                )
-            make_actor(
-                actor_api, cube, mx, my, z - 0.18,
-                length, 1.9, 0.16, yaw,
-                "RAIL_BED_" + str(count), "RAIL_BED_PROXY", osm_id,
-            )
-            count += 1
-            if count >= MAX_RAIL_SEGMENTS:
-                break
-        if count >= MAX_RAIL_SEGMENTS:
-            break
-    spawned["rail_segments"] = count
-
-
-def create_green_and_water(actor_api, cube, features, spawned):
-    green_count = 0
-    water_count = 0
-    for feature in features:
-        props = feature.get("properties") or {}
-        category = props.get("category")
-        if category not in {"green", "water"}:
-            continue
-        points = points_for_feature(props)
-        if len(points) < 3:
-            continue
-        xs = [float(p[0]) for p in points]
-        ys = [float(p[1]) for p in points]
-        length, width = max(xs) - min(xs), max(ys) - min(ys)
-        if length < 3.0 or width < 3.0:
-            continue
-        x, y = (min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5
-        z = ground_elevation(props) + (0.03 if category == "green" else 0.05)
-        if category == "green":
-            if green_count >= MAX_GREEN_AREAS:
-                continue
-            make_actor(
-                actor_api, cube, x, y, z,
-                length, width, 0.08, 0.0,
-                "GREEN_" + feature_name(props, props.get("osm_id", "")),
-                "GREEN_PROXY", props.get("osm_id", ""),
-            )
-            green_count += 1
-        else:
-            if water_count >= 500:
-                continue
-            make_actor(
-                actor_api, cube, x, y, z,
-                length, width, 0.06, 0.0,
-                "WATER_" + feature_name(props, props.get("osm_id", "")),
-                "WATER_PROXY", props.get("osm_id", ""),
-            )
-            water_count += 1
-    spawned["green_space_proxies"] = green_count
-    spawned["water_proxies"] = water_count
-
-
-def create_poi(actor_api, cube, features, spawned):
-    count = 0
-    for feature in features:
-        props = feature.get("properties") or {}
-        if props.get("category") != "poi":
-            continue
-        point = props.get("local_geometry")
-        if not isinstance(point, list) or len(point) < 2 or not isinstance(point[0], (int, float)):
-            continue
-        x, y = float(point[0]), float(point[1])
-        z = ground_elevation(props) + 1.25
-        label = "POI_" + feature_name(props, props.get("osm_id", ""))
-        make_actor(
-            actor_api, cube, x, y, z,
-            0.35, 0.35, 2.5, 0.0,
-            label, "POI_MARKER", props.get("osm_id", ""),
-        )
-        count += 1
-        if count >= MAX_POI:
-            break
-    spawned["poi_markers"] = count
-
-
-def create_trees(actor_api, cube, sphere, features, spawned):
-    count = 0
-    for feature in features:
-        props = feature.get("properties") or {}
-        if props.get("category") != "tree":
-            continue
-        point = props.get("local_geometry")
-        if not isinstance(point, list) or len(point) < 2 or not isinstance(point[0], (int, float)):
-            continue
-        x, y = float(point[0]), float(point[1])
-        z = ground_elevation(props)
-        osm_id = str(props.get("osm_id", ""))
-        make_actor(actor_api, cube, x, y, z + 1.1, 0.28, 0.28, 2.2, 0, "TREE_TRUNK_" + osm_id, "TREE_TRUNK_PROXY", osm_id)
-        make_actor(actor_api, sphere, x, y, z + 3.0, 2.4, 2.4, 2.4, 0, "TREE_CANOPY_" + osm_id, "TREE_CANOPY_PROXY", osm_id)
-        count += 1
-        if count >= MAX_TREES:
-            break
-    spawned["tree_proxies"] = count
+        path = feature_line(props)
+        heights = props.get("ground_elevations_m") or []
+        for index, point in enumerate(path[:-1]):
+            x, y = float(point[0]), float(point[1])
+            distance = x * x + y * y
+            if distance < best_distance:
+                best_distance = distance
+                z = heights[index] if index < len(heights) and isinstance(heights[index], (int, float)) else ground_z(props)
+                best = (x, y, float(z))
+    if best is None:
+        return "no_road_spawn_candidate"
+    actor = actor_api.spawn_actor_from_class(
+        unreal.PlayerStart,
+        unreal.Vector(best[0] * 100.0, best[1] * 100.0, (best[2] + 1.2) * 100.0),
+        unreal.Rotator(0.0, 0.0, 0.0),
+    )
+    if actor is None:
+        return "spawn_failed"
+    actor.set_actor_label("RIDGE_SABURTALO_START", mark_dirty=True)
+    actor.set_editor_property("tags", [unreal.Name(RUN_TAG), unreal.Name("RIDGE_SABURTALO_START")])
+    return "created_near_world_origin_road"
 
 
 def main():
-    root = project_root()
-    package_path = project_file("RIDGE_GIS", "Data", "WorldBuild", "generated", "saburtalo_world.geojson")
-    report_path = project_file("RIDGE_GIS", "Data", "QA", "ridge_saburtalo_worldbuild_report.json")
-    package = read_json(package_path)
+    package = read_json(WORLD_PACKAGE)
+    manifest = read_json(MANIFEST_PATH)
     features = package.get("features") or []
     if not features:
-        raise RuntimeError("World package contains no features. Run prepare_saburtalo_world.py first.")
+        raise RuntimeError("No GIS features in world package. Run prepare_saburtalo_world.py first.")
 
     map_action = ensure_target_map()
-    actor_api = editor_actor_subsystem()
-    cube = unreal.load_asset(CUBE_PATH)
-    sphere = unreal.load_asset(SPHERE_PATH)
-    if cube is None or sphere is None:
-        raise RuntimeError("Could not load Unreal engine primitive meshes.")
+    actor_api = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    mesh_class = unreal.load_class(None, "/Script/RIDGE.RidgeWorldMeshActor")
+    if mesh_class is None:
+        raise RuntimeError(
+            "RidgeWorldMeshActor class is not loaded. Compile RIDGE Game/Editor targets in UE 5.8 first."
+        )
 
     removed = clear_previous_import(actor_api)
-    spawned = {}
-    create_buildings(actor_api, cube, features, spawned)
-    create_roads(actor_api, cube, features, spawned)
-    create_rail(actor_api, cube, features, spawned)
-    create_green_and_water(actor_api, cube, features, spawned)
-    create_poi(actor_api, cube, features, spawned)
-    create_trees(actor_api, cube, sphere, features, spawned)
+    counters = Counter()
+    buckets = {}
 
-    saved = unreal.EditorLoadingAndSavingUtils.save_current_level()
-    if not saved:
-        raise RuntimeError("Actors were generated but the map could not be saved.")
+    import_buildings(features, buckets, counters)
+    import_roads_and_rail(features, buckets, counters)
+    import_green_water(features, buckets, counters)
+    import_trees_poi(features, buckets, counters)
 
-    os.makedirs(os.path.dirname(report_path), exist_ok=True)
-    report = {
-        "schema": "ridge.saburtalo.unreal-import-report.v1",
-        "status": "GREYBOX_IMPORTED",
+    materials = ensure_materials()
+    result = {
+        "schema": "ridge.saburtalo.unreal-import-report.v2",
+        "status": "PROCEDURAL_MESH_GREYBOX_IMPORTED",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "map": MAP_PATH,
         "map_action": map_action,
         "world_partition": True,
         "removed_previous_import_actors": removed,
         "input_feature_count": len(features),
-        "spawned": spawned,
+        "counters": dict(counters),
+        "material_assets": {
+            kind: material.get_path_name() if material else None
+            for kind, material in materials.items()
+        },
         "limitations": [
-            "Primitive-mesh greybox only; replace proxies with authored meshes/materials.",
-            "Green and water shapes use bounding-box proxies in this first pass.",
-            "Building footprints are represented by oriented rectangular massing proxies.",
-            "DEM ground elevations are used only when the GIS package was prepared with --dem.",
-            "No Landscape, NavMesh, traffic system, interiors, lighting bake or multiplayer runtime test is performed here."
+            "Geometry is based on OpenStreetMap mapping coverage; missing features require data completion.",
+            "Building heights, floor counts and road widths are estimates unless explicitly tagged.",
+            "Buildings are exterior massing with window/balcony detail, not yet enterable interiors.",
+            "Copernicus GLO-30 is broad terrain data; fine road crowns, ramps, stairs and foundations need survey corrections.",
+            "Landscape heightmap import is a separate editor step and must use the matching DEM used for GIS elevation samples.",
+            "Dynamic traffic, NPCs, lights, signs, gameplay interiors and server-authoritative simulation remain separate systems."
         ],
     }
-    with open(report_path, "w", encoding="utf-8") as handle:
-        json.dump(report, handle, ensure_ascii=False, indent=2)
+    spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, result)
+    result["environment_actors_created"] = build_environment(actor_api)
+    result["player_start"] = place_player_start(actor_api, features)
 
-    unreal.log("RIDGE Saburtalo import finished: " + json.dumps(spawned, ensure_ascii=False))
-    unreal.log("QA report: " + report_path)
+    os.makedirs(os.path.dirname(REPORT_PATH), exist_ok=True)
+    saved = unreal.EditorLoadingAndSavingUtils.save_current_level()
+    if not saved:
+        raise RuntimeError("Procedural meshes were created but the map could not be saved.")
+    with open(REPORT_PATH, "w", encoding="utf-8") as handle:
+        json.dump(result, handle, ensure_ascii=False, indent=2)
+    unreal.log("RIDGE Saburtalo World Partition import completed: " + json.dumps(result, ensure_ascii=False))
+    unreal.log("WorldBuild QA report: " + REPORT_PATH)
 
 
 main()
