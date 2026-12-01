@@ -39,6 +39,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     helper_path = root / "Tools/WorldBuild/mesh_geometry.py"
     prepare_path = root / "Tools/WorldBuild/prepare_saburtalo_world.py"
     terrain_path = root / "Tools/WorldBuild/build_saburtalo_heightmap.py"
+    package_validator_path = root / "Tools/WorldBuild/validate_world_package.py"
 
     manifest: dict[str, Any] = {}
     try:
@@ -95,6 +96,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     helper = read(helper_path)
     prepare = read(prepare_path)
     terrain = read(terrain_path)
+    package_validator = read(package_validator_path)
     add("mesh_geometry_helper_exists", bool(helper), "Standalone tested polygon and road mesh helpers")
     add("polygon_ear_clipping", "def triangulate_ring" in helper and "ear" in helper.lower(),
         "Concave polygon triangulation is implemented")
@@ -165,6 +167,13 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "Street furniture is spaced along road distance and offset from the roadway")
     add("terrain_heightmap_tool", bool(terrain) and "heightmap" in terrain.lower(),
         "Copernicus DEM Landscape heightmap tool exists")
+    add("world_package_validator_exists", bool(package_validator) and
+        "def validate_world_package" in package_validator,
+        "Generated GeoJSON packages have a dedicated pre-import validator")
+    add("world_package_contracts", all(token in package_validator for token in (
+        "osm_id", "triangulate_ring", "surface_elevations_m", "ODbL-1.0", "area_of_interest"
+    )),
+        "Package validation checks OSM identity, polygon topology, elevation alignment, attribution and AOI")
     add("osm_attribution", "OpenStreetMap" in prepare and "ODbL-1.0" in prepare,
         "OSM source attribution and license metadata are retained")
 
