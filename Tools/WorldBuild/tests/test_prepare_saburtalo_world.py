@@ -126,7 +126,8 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         )
         self.assertIsNotNone(feature)
         props = feature["properties"]
-        self.assertEqual(props["surface_elevation_source"], "copernicus_dem_sample")
+        self.assertEqual(props["surface_elevation_source"], "declared_dsm_sample")
+        self.assertEqual(props["surface_model_kind"], "DSM")
         self.assertEqual(len(props["surface_elevations_m"]), 4)
         self.assertIsInstance(props["surface_elevation_m"], float)
         self.assertEqual(props["category"], "building")
