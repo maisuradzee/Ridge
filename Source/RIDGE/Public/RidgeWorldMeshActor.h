@@ -5,6 +5,7 @@
 #include "RidgeWorldMeshActor.generated.h"
 
 class UProceduralMeshComponent;
+class UMaterialInterface;
 
 UCLASS()
 class RIDGE_API ARidgeWorldMeshActor : public AActor
@@ -22,8 +23,14 @@ public:
     );
 
     UFUNCTION(BlueprintCallable, CallInEditor, Category="RIDGE|World")
+    void SetWorldMaterial(UMaterialInterface* Material);
+
+    UFUNCTION(BlueprintCallable, CallInEditor, Category="RIDGE|World")
     void ClearWorldMesh();
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="RIDGE|World")
     TObjectPtr<UProceduralMeshComponent> ProceduralMesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RIDGE|World")
+    TObjectPtr<UMaterialInterface> SurfaceMaterial;
 };
