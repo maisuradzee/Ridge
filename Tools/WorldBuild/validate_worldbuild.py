@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Static readiness checks for RIDGE Saburtalo GIS and procedural mesh importer.
+
+This validates source wiring only; it does not run Unreal Build Tool, UHT, the
+Editor, Landscape import, physics, navigation, PIE, or a Dedicated Server.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+
+def validate_worldbuild(root: Path) -> dict[str, Any]:
+    root = root.resolve()
+    checks: list[dict[str, Any]] = []
+
+    def add(check_id: str, passed: bool, detail: str) -> None:
+        checks.append({
+            "id": check_id,
+            "status": "PASS" if passed else "FAIL",
+            "detail": detail,
+        })
+
+    def read(path: Path) -> str:
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    manifest_path = root / "Tools/WorldBuild/saburtalo_world_manifest.json"
+    project_path = root / "RIDGE.uproject"
+    build_path = root / "Source/RIDGE/RIDGE.Build.cs"
+    header_path = root / "Source/RIDGE/Public/RidgeWorldMeshActor.h"
+    cpp_path = root / "Source/RIDGE/Private/RidgeWorldMeshActor.cpp"
+    importer_path = root / "Content/Python/ridge_import_saburtalo.py"
+    helper_path = root / "Tools/WorldBuild/mesh_geometry.py"
+    prepare_path = root / "Tools/WorldBuild/prepare_saburtalo_world.py"
+    terrain_path = root / "Tools/WorldBuild/build_saburtalo_heightmap.py"
+
+    manifest: dict[str, Any] = {}
+    try:
+        manifest = json.loads(read(manifest_path))
+        add("manifest_json_valid", True, "Saburtalo world manifest parses")
+    except (json.JSONDecodeError, OSError) as exc:
+        add("manifest_json_valid", False, str(exc))
+
+    try:
+        project = json.loads(read(project_path))
+        add("uproject_json_valid", True, "RIDGE.uproject parses")
+    except (json.JSONDecodeError, OSError) as exc:
+        project = {}
+        add("uproject_json_valid", False, str(exc))
+
+    enabled_plugins = {
+        item.get("Name"): item.get("Enabled")
+        for item in project.get("Plugins", [])
+        if isinstance(item, dict)
+    }
+    add("engine_58", project.get("EngineAssociation") == "5.8", "Unreal Engine 5.8 project")
+    add("python_editor_plugin", enabled_plugins.get("PythonScriptPlugin") is True,
+        "PythonScriptPlugin enabled for editor authoring")
+    add("procedural_mesh_plugin", enabled_plugins.get("ProceduralMeshComponent") is True,
+        "ProceduralMeshComponent enabled")
+    add("procedural_mesh_build_dependency", '"ProceduralMeshComponent"' in read(build_path),
+        "RIDGE module links ProceduralMeshComponent")
+
+    coordinate = manifest.get("coordinate_system", {})
+    add("projected_metric_crs", coordinate.get("projected_crs") == "EPSG:32638",
+        "World geometry uses projected metric CRS EPSG:32638")
+    add("axis_convention", coordinate.get("engine_axes") == "X=east, Y=north, Z=up",
+        "GIS and Unreal axis convention is explicit")
+    add("world_partition_enabled", manifest.get("world_partition", {}).get("enabled") is True,
+        "World Partition is declared in the manifest")
+
+    header = read(header_path)
+    cpp = read(cpp_path)
+    add("world_mesh_actor_header_exists", bool(header), "RidgeWorldMeshActor.h")
+    add("world_mesh_actor_cpp_exists", bool(cpp), "RidgeWorldMeshActor.cpp")
+    add("world_mesh_actor_uclass", "UCLASS()" in header and "ARidgeWorldMeshActor" in header,
+        "Procedural mesh actor is reflected to Unreal")
+    add("world_mesh_actor_blueprint_api", "BuildWorldMesh" in header and "SetWorldMaterial" in header,
+        "Mesh build and material APIs are exposed")
+    add("world_mesh_component", "UProceduralMeshComponent" in header and
+        "CreateMeshSection" in cpp, "Actor owns a ProceduralMeshComponent")
+    add("mesh_input_validation", "Vertices.Num() < 3" in cpp and
+        "Triangles.Num() % 3" in cpp and "Vertices.IsValidIndex(Index)" in cpp,
+        "Mesh input and triangle indices are validated")
+    add("mesh_navigation_collision", "SetCanEverAffectNavigation(bCreateCollision)" in cpp and
+        "SetCollisionEnabled" in cpp, "Walkable collision meshes contribute to navigation")
+
+    importer = read(importer_path)
+    helper = read(helper_path)
+    prepare = read(prepare_path)
+    terrain = read(terrain_path)
+    add("mesh_geometry_helper_exists", bool(helper), "Standalone tested polygon and road mesh helpers")
+    add("polygon_ear_clipping", "def triangulate_ring" in helper and "ear" in helper.lower(),
+        "Concave polygon triangulation is implemented")
+    add("building_polygon_extrusion", "def extruded_building_mesh" in helper,
+        "Buildings use real polygon footprints and vertical walls")
+    add("terrain_draped_roads", "def road_strip_mesh" in helper and
+        "ground_elevations_m" in prepare and "--dem" in prepare,
+        "Roads follow per-vertex terrain elevations")
+    add("tile_chunking", "TILE_SIZE_M = 256.0" in importer and
+        "def new_bucket" in importer and "spawn_mesh_chunks" in importer,
+        "Procedural geometry is merged into 256 m World Partition chunks")
+    add("runtime_mesh_actor_used", "/Script/RIDGE.RidgeWorldMeshActor" in importer and
+        "build_world_mesh(" in importer,
+        "Editor importer creates procedural runtime mesh actors")
+    add("materials_authored", "def ensure_materials" in importer and
+        "MaterialEditingLibrary.recompile_material" in importer,
+        "Surface materials are authored and compiled in the Editor")
+    add("building_facade_detail", "def add_facade_details" in importer and
+        "building_windows" in importer and "balconies" in importer,
+        "Building shells receive windows and balcony detailing")
+    add("street_lights_spaced", "next_lamp_m += 40.0" in importer and
+        "lamp_offset = width * 0.5" in importer,
+        "Street furniture is spaced along road distance and offset from the roadway")
+    add("terrain_heightmap_tool", bool(terrain) and "heightmap" in terrain.lower(),
+        "Copernicus DEM Landscape heightmap tool exists")
+    add("osm_attribution", "OpenStreetMap" in prepare and "ODbL-1.0" in prepare,
+        "OSM source attribution and license metadata are retained")
+
+    failed = sum(item["status"] == "FAIL" for item in checks)
+    return {
+        "schema": "ridge.saburtalo.worldbuild-static-validation.v1",
+        "status": "STATIC_PASS" if failed == 0 else "FAIL",
+        "checks": len(checks),
+        "passed": len(checks) - failed,
+        "failed": failed,
+        "ue_build_status": "NOT_RUN_STATIC_ONLY",
+        "ue_editor_import_status": "NOT_RUN_STATIC_ONLY",
+        "runtime_status": "NOT_RUN_STATIC_ONLY",
+        "checks_detail": checks,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project-root", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--report-path", type=Path, default=None)
+    args = parser.parse_args()
+    report = validate_worldbuild(args.project_root)
+    output = args.report_path or (
+        args.project_root / "RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_static_validation.json"
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({
+        "status": report["status"],
+        "checks": report["checks"],
+        "passed": report["passed"],
+        "failed": report["failed"],
+        "ue_build_status": report["ue_build_status"],
+        "ue_editor_import_status": report["ue_editor_import_status"],
+        "report": str(output),
+    }, ensure_ascii=False, indent=2))
+    return 0 if report["status"] == "STATIC_PASS" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
