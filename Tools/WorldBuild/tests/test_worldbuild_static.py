@@ -30,6 +30,13 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             for item in report["checks_detail"]
         ))
 
+    def test_importer_validates_geojson_before_map_mutation(self):
+        report = validate_worldbuild(ROOT)
+        self.assertTrue(any(
+            item["id"] == "importer_package_validation_gate" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+
     def test_missing_project_root_fails_closed(self):
         report = validate_worldbuild(ROOT / "missing-root")
         self.assertEqual(report["status"], "FAIL")
