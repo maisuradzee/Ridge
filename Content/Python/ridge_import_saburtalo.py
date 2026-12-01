@@ -25,6 +25,7 @@ from mesh_geometry import (
     clean_ring,
     extruded_building_mesh,
     merge_mesh,
+    oriented_rectangle_fits,
     polygon_anchor,
     polygon_surface_mesh,
     staircase_mesh,
@@ -554,9 +555,10 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
         return
 
     yaw, major_span, minor_span = building_axis(ring, center)
-    stair_width = min(1.0, max(0.72, minor_span - 0.45))
-    stair_run = min(4.0, major_span - 1.15)
-    if minor_span < 1.55 or stair_run < 2.5:
+    # Two parallel flights plus the shared side clearance must fit across the footprint.
+    stair_width = min(1.0, (minor_span - 0.30) / 2.04)
+    stair_run = min(4.0, major_span - 1.50 * max(stair_width, 0.0))
+    if stair_width < 0.72 or stair_run < 2.5:
         counters["stair_core_not_fit"] += 1
         counters["buildings_without_stairs"] += 1
         return
@@ -564,14 +566,26 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
     ux, uy = math.cos(yaw), math.sin(yaw)
     vx, vy = -uy, ux
     half_lane = stair_width * 0.52
+    first_center = (center[0] - vx * half_lane, center[1] - vy * half_lane)
+    second_center = (center[0] + vx * half_lane, center[1] + vy * half_lane)
+    mid_landing = (center[0] + ux * (stair_run * 0.5), center[1] + uy * (stair_run * 0.5))
+    top_landing = (center[0] - ux * (stair_run * 0.5), center[1] - uy * (stair_run * 0.5))
+    stair_yaw = math.degrees(yaw)
+    if not (
+        oriented_rectangle_fits(ring, first_center, stair_run, stair_width, stair_yaw)
+        and oriented_rectangle_fits(ring, second_center, stair_run, stair_width, stair_yaw + 180.0)
+        and oriented_rectangle_fits(ring, mid_landing, stair_width * 1.5, stair_width * 1.5, stair_yaw)
+        and oriented_rectangle_fits(ring, top_landing, stair_width * 1.5, stair_width * 1.5, stair_yaw)
+    ):
+        counters["stair_core_outside_footprint"] += 1
+        counters["buildings_without_stairs"] += 1
+        return
     flights_built = 0
     for floor_index in range(floors - 1):
         if counters["stair_flights"] + 2 > MAX_STAIR_FLIGHTS:
             counters["stair_budget_skipped"] += (floors - 1 - floor_index) * 2
             break
         floor_base = base_z + floor_index * floor_height + 0.08
-        first_center = (center[0] - vx * half_lane, center[1] - vy * half_lane)
-        second_center = (center[0] + vx * half_lane, center[1] + vy * half_lane)
         first_vertices, first_triangles = staircase_mesh(
             first_center, floor_base, floor_height * 0.5, stair_run, stair_width,
             8, math.degrees(yaw), origin,
@@ -584,16 +598,14 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
         )
         add_mesh(buckets, "building_stairs", second_center[0], second_center[1],
                  second_vertices, second_triangles, tile_origin=origin)
-        landing_x = center[0] + ux * (stair_run * 0.5)
-        landing_y = center[1] + uy * (stair_run * 0.5)
+        landing_x, landing_y = mid_landing
         add_horizontal_rect(
             buckets, "building_stairs", landing_x, landing_y,
             floor_base + floor_height * 0.5, stair_width * 1.5, stair_width * 1.5,
             math.degrees(yaw),
         )
         # Top landing connects this level's upper flight to the next level's first flight.
-        landing_x = center[0] - ux * (stair_run * 0.5)
-        landing_y = center[1] - uy * (stair_run * 0.5)
+        landing_x, landing_y = top_landing
         add_horizontal_rect(
             buckets, "building_stairs", landing_x, landing_y,
             floor_base + floor_height, stair_width * 1.5, stair_width * 1.5,
