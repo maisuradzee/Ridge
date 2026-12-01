@@ -150,7 +150,14 @@ def point_in_polygon(point: Point2, points: Sequence[Sequence[float]]) -> bool:
     inside = False
     previous = ring[-1]
     for current in ring:
-        distance, _ = _point_segment_distance((x, y), previous, current)
+        dx, dy = current[0] - previous[0], current[1] - previous[1]
+        length_sq = dx * dx + dy * dy
+        if length_sq <= 1e-12:
+            distance = math.dist((x, y), previous)
+        else:
+            t = max(0.0, min(1.0, ((x - previous[0]) * dx + (y - previous[1]) * dy) / length_sq))
+            nearest = (previous[0] + dx * t, previous[1] + dy * t)
+            distance = math.dist((x, y), nearest)
         if distance <= 1e-7:
             return True
         x1, y1 = previous
