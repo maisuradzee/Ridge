@@ -137,6 +137,20 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "all_meshes_clipped_to_tile_bounds" in importer and
         "geometry outside its World Partition tile bounds" in importer,
         "All generated triangles are clipped into their real 256 m cells and checked before actor spawn")
+
+    add("mesh_actor_batch_budgets",
+        "def split_mesh_into_batches" in helper and
+        "MAX_VERTICES_PER_MESH_ACTOR" in importer and
+        "MAX_TRIANGLES_PER_MESH_ACTOR" in importer and
+        "mesh_batch_limits" in importer,
+        "Large tile/surface meshes are divided into bounded self-contained procedural actors")
+
+    add("collision_navigation_policy",
+        "bool bAffectNavigation" in read(root / "Source/RIDGE/Public/RidgeWorldMeshActor.h") and
+        "bCreateCollision && bAffectNavigation" in read(root / "Source/RIDGE/Private/RidgeWorldMeshActor.cpp") and
+        "navigation_surfaces" in importer and
+        "affects_navigation" in importer,
+        "Physics collision and NavMesh participation are controlled independently by surface type")
     stage_index = importer.find("staged_save = unreal.EditorLoadingAndSavingUtils.save_current_level()")
     cleanup_index = importer.find("clear_previous_import(actor_api, build_id)")
     final_save_index = importer.find("saved = unreal.EditorLoadingAndSavingUtils.save_current_level()", cleanup_index)
