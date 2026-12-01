@@ -1,0 +1,246 @@
+"""Pure-Python geospatial polygon and road mesh builders for RIDGE.
+
+All inputs use local projected metres. Returned vertices use centimetres,
+with X=east, Y=north and Z=absolute elevation.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Iterable, Sequence
+
+Point2 = tuple[float, float]
+Point3 = tuple[float, float, float]
+
+
+def clean_ring(points: Sequence[Sequence[float]]) -> list[Point2]:
+    cleaned: list[Point2] = []
+    for point in points:
+        if len(point) < 2:
+            continue
+        p = (float(point[0]), float(point[1]))
+        if not all(math.isfinite(v) for v in p):
+            continue
+        if not cleaned or math.dist(cleaned[-1], p) > 1e-6:
+            cleaned.append(p)
+    if len(cleaned) > 1 and math.dist(cleaned[0], cleaned[-1]) <= 1e-6:
+        cleaned.pop()
+    if len(cleaned) < 3:
+        raise ValueError("A polygon ring needs at least three distinct finite points")
+    return cleaned
+
+
+def signed_area(points: Sequence[Point2]) -> float:
+    return 0.5 * sum(
+        points[i][0] * points[(i + 1) % len(points)][1]
+        - points[(i + 1) % len(points)][0] * points[i][1]
+        for i in range(len(points))
+    )
+
+
+def _cross(a: Point2, b: Point2, c: Point2) -> float:
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _inside_triangle(p: Point2, a: Point2, b: Point2, c: Point2, eps: float = 1e-9) -> bool:
+    c1, c2, c3 = _cross(a, b, p), _cross(b, c, p), _cross(c, a, p)
+    return c1 >= -eps and c2 >= -eps and c3 >= -eps
+
+
+def triangulate_ring(points: Sequence[Sequence[float]]) -> tuple[list[Point2], list[int]]:
+    """Ear-clip a simple polygon. Returns cleaned CCW ring and triangle indices."""
+    ring = clean_ring(points)
+    if signed_area(ring) < 0:
+        ring.reverse()
+    indices = list(range(len(ring)))
+    triangles: list[int] = []
+    guard = 0
+    max_iterations = len(indices) * len(indices)
+
+    while len(indices) > 3 and guard < max_iterations:
+        guard += 1
+        ear_found = False
+        for cursor in range(len(indices)):
+            prev_i = indices[(cursor - 1) % len(indices)]
+            curr_i = indices[cursor]
+            next_i = indices[(cursor + 1) % len(indices)]
+            a, b, c = ring[prev_i], ring[curr_i], ring[next_i]
+
+            # Strictly convex ear; collinear edges are removed without emitting a triangle.
+            area = _cross(a, b, c)
+            if area <= 1e-8:
+                if abs(area) <= 1e-8:
+                    indices.pop(cursor)
+                    ear_found = True
+                    break
+                continue
+
+            contains_vertex = False
+            for other_i in indices:
+                if other_i in (prev_i, curr_i, next_i):
+                    continue
+                if _inside_triangle(ring[other_i], a, b, c):
+                    contains_vertex = True
+                    break
+            if contains_vertex:
+                continue
+
+            triangles.extend((prev_i, curr_i, next_i))
+            indices.pop(cursor)
+            ear_found = True
+            break
+
+        if not ear_found:
+            raise ValueError("Polygon could not be triangulated; it may self-intersect or be malformed")
+
+    if len(indices) == 3:
+        if _cross(ring[indices[0]], ring[indices[1]], ring[indices[2]]) > 1e-8:
+            triangles.extend(indices)
+        else:
+            raise ValueError("Polygon collapsed to a degenerate final triangle")
+
+    if len(triangles) != (len(ring) - 2) * 3:
+        raise ValueError("Triangulation did not produce n-2 triangles")
+    return ring, triangles
+
+
+def _height_samples(points: Sequence[Point2], elevations_m: Sequence[float | None] | None, fallback_m: float) -> list[float]:
+    if not elevations_m:
+        return [float(fallback_m)] * len(points)
+    values = list(elevations_m)
+    if len(values) == len(points) + 1:
+        values = values[:-1]
+    if len(values) != len(points):
+        return [float(fallback_m)] * len(points)
+    result = []
+    for value in values:
+        if value is None or not math.isfinite(float(value)):
+            result.append(float(fallback_m))
+        else:
+            result.append(float(value))
+    return result
+
+
+def polygon_surface_mesh(
+    points: Sequence[Sequence[float]],
+    elevations_m: Sequence[float | None] | None,
+    tile_origin_m: Point2,
+    fallback_elevation_m: float = 0.0,
+    elevation_offset_m: float = 0.0,
+) -> tuple[list[Point3], list[int]]:
+    ring, triangles = triangulate_ring(points)
+    heights = _height_samples(ring, elevations_m, fallback_elevation_m)
+    vertices = [
+        (
+            (point[0] - tile_origin_m[0]) * 100.0,
+            (point[1] - tile_origin_m[1]) * 100.0,
+            (height + elevation_offset_m) * 100.0,
+        )
+        for point, height in zip(ring, heights)
+    ]
+    return vertices, triangles
+
+
+def extruded_building_mesh(
+    points: Sequence[Sequence[float]],
+    elevations_m: Sequence[float | None] | None,
+    height_m: float,
+    tile_origin_m: Point2,
+    fallback_elevation_m: float = 0.0,
+) -> tuple[list[Point3], list[int]]:
+    if not math.isfinite(height_m) or height_m <= 0:
+        raise ValueError("Building height must be positive and finite")
+    ring, roof_triangles = triangulate_ring(points)
+    heights = _height_samples(ring, elevations_m, fallback_elevation_m)
+    count = len(ring)
+    bottom: list[Point3] = []
+    top: list[Point3] = []
+
+    for point, elevation in zip(ring, heights):
+        x = (point[0] - tile_origin_m[0]) * 100.0
+        y = (point[1] - tile_origin_m[1]) * 100.0
+        z = elevation * 100.0
+        bottom.append((x, y, z))
+        top.append((x, y, z + height_m * 100.0))
+
+    vertices = bottom + top
+    triangles: list[int] = []
+
+    # Roof and underside caps.
+    triangles.extend(index + count for index in roof_triangles)
+    for index in range(0, len(roof_triangles), 3):
+        a, b, c = roof_triangles[index:index + 3]
+        triangles.extend((c, b, a))
+
+    # Vertical façade walls; each wall follows its own local terrain elevation.
+    for index in range(count):
+        nxt = (index + 1) % count
+        b0, b1 = index, nxt
+        t0, t1 = index + count, nxt + count
+        triangles.extend((b0, b1, t1, b0, t1, t0))
+
+    return vertices, triangles
+
+
+def road_strip_mesh(
+    path: Sequence[Sequence[float]],
+    elevations_m: Sequence[float | None] | None,
+    width_m: float,
+    tile_origin_m: Point2,
+    fallback_elevation_m: float = 0.0,
+    lateral_offset_m: float = 0.0,
+    vertical_offset_m: float = 0.04,
+) -> tuple[list[Point3], list[int]]:
+    if not math.isfinite(width_m) or width_m <= 0:
+        raise ValueError("Road width must be positive and finite")
+    points = [(float(p[0]), float(p[1])) for p in path if len(p) >= 2]
+    if len(points) < 2:
+        return [], []
+    if elevations_m and len(elevations_m) == len(points) + 1:
+        elevations_m = elevations_m[:-1]
+    heights = _height_samples(points, elevations_m, fallback_elevation_m)
+
+    vertices: list[Point3] = []
+    triangles: list[int] = []
+    half_width = width_m * 0.5
+    for i in range(len(points) - 1):
+        a, b = points[i], points[i + 1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        if length < 0.25:
+            continue
+        px, py = -dy / length, dx / length
+        ox, oy = px * lateral_offset_m, py * lateral_offset_m
+        p1l = (a[0] + ox + px * half_width, a[1] + oy + py * half_width)
+        p1r = (a[0] + ox - px * half_width, a[1] + oy - py * half_width)
+        p2l = (b[0] + ox + px * half_width, b[1] + oy + py * half_width)
+        p2r = (b[0] + ox - px * half_width, b[1] + oy - py * half_width)
+        z1 = heights[i] + vertical_offset_m
+        z2 = heights[i + 1] + vertical_offset_m
+        base = len(vertices)
+        vertices.extend([
+            ((p1l[0] - tile_origin_m[0]) * 100.0, (p1l[1] - tile_origin_m[1]) * 100.0, z1 * 100.0),
+            ((p1r[0] - tile_origin_m[0]) * 100.0, (p1r[1] - tile_origin_m[1]) * 100.0, z1 * 100.0),
+            ((p2r[0] - tile_origin_m[0]) * 100.0, (p2r[1] - tile_origin_m[1]) * 100.0, z2 * 100.0),
+            ((p2l[0] - tile_origin_m[0]) * 100.0, (p2l[1] - tile_origin_m[1]) * 100.0, z2 * 100.0),
+        ])
+        triangles.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+    return vertices, triangles
+
+
+def tile_key(x_m: float, y_m: float, tile_size_m: float = 256.0) -> tuple[int, int]:
+    if tile_size_m <= 0:
+        raise ValueError("Tile size must be positive")
+    return math.floor(x_m / tile_size_m), math.floor(y_m / tile_size_m)
+
+
+def merge_mesh(
+    target_vertices: list[Point3],
+    target_triangles: list[int],
+    vertices: Iterable[Point3],
+    triangles: Sequence[int],
+) -> None:
+    base = len(target_vertices)
+    incoming = list(vertices)
+    target_vertices.extend(incoming)
+    target_triangles.extend(base + int(index) for index in triangles)
