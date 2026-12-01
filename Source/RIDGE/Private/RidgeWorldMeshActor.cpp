@@ -12,13 +12,14 @@ ARidgeWorldMeshActor::ARidgeWorldMeshActor()
     ProceduralMesh->SetMobility(EComponentMobility::Static);
     ProceduralMesh->bUseAsyncCooking = true;
     ProceduralMesh->SetCollisionProfileName(TEXT("BlockAll"));
-    ProceduralMesh->SetCanEverAffectNavigation(true);
+    ProceduralMesh->SetCanEverAffectNavigation(false);
 }
 
 bool ARidgeWorldMeshActor::BuildWorldMesh(
     const TArray<FVector>& Vertices,
     const TArray<int32>& Triangles,
-    const bool bCreateCollision
+    const bool bCreateCollision,
+    const bool bAffectNavigation
 )
 {
     if (Vertices.Num() < 3 || Triangles.Num() < 3 || (Triangles.Num() % 3) != 0)
@@ -55,7 +56,7 @@ bool ARidgeWorldMeshActor::BuildWorldMesh(
     ProceduralMesh->SetCollisionEnabled(
         bCreateCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision
     );
-    ProceduralMesh->SetCanEverAffectNavigation(bCreateCollision);
+    ProceduralMesh->SetCanEverAffectNavigation(bCreateCollision && bAffectNavigation);
     ProceduralMesh->CreateMeshSection(
         0,
         Vertices,
