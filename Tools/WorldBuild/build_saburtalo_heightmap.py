@@ -66,6 +66,7 @@ def main() -> int:
     with rasterio.open(args.dem) as source:
         if source.crs is None:
             raise SystemExit("Source DEM has no CRS. Assign its real CRS before processing.")
+        source_crs = str(source.crs)
         reproject(
             source=rasterio.band(source, 1),
             destination=destination,
@@ -105,8 +106,8 @@ def main() -> int:
         "status": "HEIGHTMAP_READY",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_dem": str(args.dem),
-        "source_dem_crs": str(rasterio.open(args.dem).crs),
-        "source_notice": "Copernicus DEM GLO-30 attribution is required when adapted/distributed; see Copernicus Data Space Ecosystem terms.",
+        "source_dem_crs": source_crs,
+        "source_notice": "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Adapted from Copernicus WorldDEM-30.",
         "target_crs": crs,
         "heightmap": str(output),
         "dimensions": [args.size, args.size],
@@ -115,6 +116,13 @@ def main() -> int:
         "elevation_min_m": round(min_elevation, 3),
         "elevation_max_m": round(max_elevation, 3),
         "elevation_range_m": round(vertical_range, 3),
+        "elevation_mean_m": round(float(np.nanmean(destination)), 3),
+        "projected_bounds_m": {
+            "left": round(left, 3),
+            "bottom": round(bottom, 3),
+            "right": round(right, 3),
+            "top": round(top, 3)
+        },
         "landscape_transform": {
             "x_scale_cm": round(x_span_m * 100.0 / (args.size - 1), 4),
             "y_scale_cm": round(y_span_m * 100.0 / (args.size - 1), 4),
