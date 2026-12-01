@@ -525,6 +525,7 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
     if signed_area(ring) < 0:
         ring.reverse()
 
+    floorplates_before = counters["building_floorplates"]
     for floor_index in range(floors):
         if counters["building_floorplates"] >= MAX_BUILDING_FLOORS:
             counters["interior_floor_budget_skipped"] += floors - floor_index
@@ -536,6 +537,11 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
         )
         add_mesh(buckets, "building_floors", center[0], center[1], vertices, triangles)
         counters["building_floorplates"] += 1
+    generated_floorplates = counters["building_floorplates"] - floorplates_before
+    counters["buildings_with_floorplates"] += 1 if generated_floorplates == floors else 0
+    if generated_floorplates != floors:
+        counters["buildings_missing_floorplates"] += 1
+        return
 
     if floors <= 1:
         counters["single_floor_buildings"] += 1
@@ -589,6 +595,7 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
 def import_buildings(features, buckets, counters):
     counters["building_base_elevation_sources"] = Counter()
     counters["building_entrance_sources"] = Counter()
+    counters["buildings_with_floorplates"] = 0
     for feature in features:
         props = feature.get("properties") or {}
         if props.get("category") != "building":
