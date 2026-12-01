@@ -85,6 +85,19 @@ def valid_package():
 
 
 class WorldPackageValidationTests(unittest.TestCase):
+    def test_invalid_geojson_coordinate_nesting_and_open_ring_fail(self):
+        malformed_line = valid_package()
+        malformed_line["features"][1]["geometry"]["coordinates"] = [44.7590, 41.7330]
+        line_report = validate_world_package(malformed_line, MANIFEST)
+        self.assertEqual(line_report["status"], "FAIL")
+        self.assertTrue(any("LineString structure" in error for error in line_report["errors"]))
+
+        open_ring = valid_package()
+        open_ring["features"][0]["geometry"]["coordinates"][0].pop()
+        ring_report = validate_world_package(open_ring, MANIFEST)
+        self.assertEqual(ring_report["status"], "FAIL")
+        self.assertTrue(any("Polygon structure" in error for error in ring_report["errors"]))
+
     def test_malformed_json_field_types_fail_closed_without_crashing(self):
         mutations = [
             lambda p: p["features"][0]["properties"].update({"category": []}),
