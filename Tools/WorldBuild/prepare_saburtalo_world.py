@@ -236,6 +236,7 @@ def build_feature(
     origin_northing: float,
     manifest: dict[str, Any],
     dem_sampler: Any = None,
+    elevation_model_kind: str = "DSM",
 ) -> dict[str, Any] | None:
     tags = {str(k): str(v) for k, v in element.get("tags", {}).items()}
     coords = get_coordinates(element)
@@ -287,7 +288,7 @@ def build_feature(
     if dem_sampler is not None:
         if is_node:
             sample_points = [props["local_geometry"]]
-        elif closed and category in {"building", "green", "water"}:
+        elif closed and category in {"building", "green", "water", "poi"}:
             sample_points = props["local_geometry"][0]
         else:
             sample_points = props["local_geometry"]
@@ -302,9 +303,9 @@ def build_feature(
             if valid_samples else None
         )
         props["surface_elevation_source"] = (
-            "declared_" + args.elevation_model.lower() + "_sample" if valid_samples else "nodata"
+            "declared_" + elevation_model_kind.lower() + "_sample" if valid_samples else "nodata"
         )
-        props["surface_model_kind"] = args.elevation_model
+        props["surface_model_kind"] = elevation_model_kind
 
     if category == "building":
         height, source, levels = building_height(tags, manifest)
@@ -427,7 +428,9 @@ def main() -> int:
     counts: Counter[str] = Counter()
     skipped = 0
     for element in raw.get("elements", []):
-        feature = build_feature(element, transformer, origin_e, origin_n, manifest, dem_sampler)
+        feature = build_feature(
+            element, transformer, origin_e, origin_n, manifest, dem_sampler, args.elevation_model
+        )
         if feature is None:
             skipped += 1
             continue
