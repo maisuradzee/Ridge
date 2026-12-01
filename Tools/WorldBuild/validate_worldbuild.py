@@ -155,6 +155,25 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "navigation_surfaces" in importer and
         "affects_navigation" in importer,
         "Physics collision and NavMesh participation are controlled independently by surface type")
+
+    hlod_script = read(root / "Tools/WorldBuild/Build-SaburtaloHLODs.ps1")
+    add("world_partition_hlod_sources",
+        "def ensure_hlod_layer" in importer and
+        "HLODLayerFactory" in importer and
+        "HLODLayerType.MESH_SIMPLIFY" in importer and
+        "enable_auto_lod_generation" in importer and
+        "hlod_batching_policy" in importer and
+        "hlod_source_actor_count" in importer,
+        "Eligible static world surfaces are assigned to a simplified-mesh HLOD Layer")
+
+    add("world_partition_hlod_commandlet",
+        bool(hlod_script) and
+        "-run=WorldPartitionBuilderCommandlet" in hlod_script and
+        "-Builder=WorldPartitionHLODsBuilder" in hlod_script and
+        "-SetupHLODs" in hlod_script and
+        "-BuildHLODs" in hlod_script and
+        "HLOD_Saburtalo_Simplified.uasset" in hlod_script,
+        "A guarded UE 5.8 commandlet runner sets up and builds the configured World Partition HLODs")
     stage_index = importer.find("staged_save = unreal.EditorLoadingAndSavingUtils.save_current_level()")
     cleanup_index = importer.find("clear_previous_import(actor_api, build_id)")
     final_save_index = importer.find("saved = unreal.EditorLoadingAndSavingUtils.save_current_level()", cleanup_index)
