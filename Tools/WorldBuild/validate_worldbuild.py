@@ -114,6 +114,10 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "building_floors" in importer and "building_stairs" in importer and
         "staircase_mesh" in importer and "doorway_edges=doorways" in importer,
         "Building shells include door openings, per-floor plates and stair cores where footprints permit")
+    add("interior_stairs_fit_footprints", "oriented_rectangle_fits" in importer and
+        "polygon_anchor" in importer and "stair_core_outside_footprint" in importer and
+        "add_mesh(" in importer and 'tile_origin=origin' in importer,
+        "Stair flights/landings must fit inside concave footprints and floorplates remain tile-aligned")
     add("interior_floor_budget_gate", "MAX_BUILDING_FLOORS" in importer and
         "buildings_missing_floorplates" in importer and
         "generated_floorplates != floors" in importer,
