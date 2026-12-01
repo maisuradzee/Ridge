@@ -670,6 +670,8 @@ def import_trees_poi(features, buckets, counters):
         props = feature.get("properties") or {}
         kind = props.get("category")
         if kind == "tree":
+            if counters["tree_proxies"] >= MAX_TREES:
+                continue
             point = props.get("local_geometry")
             if not isinstance(point, list) or len(point) < 2 or not isinstance(point[0], (int, float)):
                 continue
@@ -677,9 +679,9 @@ def import_trees_poi(features, buckets, counters):
             add_vertical_cylinder(buckets, "trees", x, y, z, 0.16, 2.25)
             add_ellipsoid(buckets, "trees", x, y, z + 3.15, 1.7, 1.55, 1.75)
             counters["tree_proxies"] += 1
-            if counters["tree_proxies"] >= MAX_TREES:
-                continue
         elif kind == "poi" or (kind == "building" and props.get("poi_kind")):
+            if counters["poi_anchors"] >= MAX_POI:
+                continue
             local = props.get("center_local_m") or props.get("local_geometry")
             if not isinstance(local, list) or len(local) < 2:
                 continue
@@ -707,8 +709,6 @@ def import_trees_poi(features, buckets, counters):
             # Low-profile location anchor; final map labels and POI interaction are separate gameplay systems.
             add_vertical_cylinder(buckets, "poi", x, y, z + 0.05, 0.28, 1.8)
             counters["poi_anchors"] += 1
-            if counters["poi_anchors"] >= MAX_POI:
-                continue
 
 
 def ensure_materials():
