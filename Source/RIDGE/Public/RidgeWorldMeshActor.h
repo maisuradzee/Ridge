@@ -1,0 +1,29 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "RidgeWorldMeshActor.generated.h"
+
+class UProceduralMeshComponent;
+
+UCLASS()
+class RIDGE_API ARidgeWorldMeshActor : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ARidgeWorldMeshActor();
+
+    UFUNCTION(BlueprintCallable, CallInEditor, Category="RIDGE|World")
+    bool BuildWorldMesh(
+        const TArray<FVector>& Vertices,
+        const TArray<int32>& Triangles,
+        bool bCreateCollision
+    );
+
+    UFUNCTION(BlueprintCallable, CallInEditor, Category="RIDGE|World")
+    void ClearWorldMesh();
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="RIDGE|World")
+    TObjectPtr<UProceduralMeshComponent> ProceduralMesh;
+};
