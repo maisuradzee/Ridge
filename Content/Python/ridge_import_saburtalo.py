@@ -22,9 +22,11 @@ MANIFEST_PATH = os.path.join(
 )
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "Tools", "WorldBuild"))
 from mesh_geometry import (
+    clean_ring,
     extruded_building_mesh,
     merge_mesh,
     polygon_surface_mesh,
+    staircase_mesh,
     road_strip_mesh,
     signed_area,
     tile_key,
@@ -35,6 +37,8 @@ RUN_TAG = "RIDGE_WORLD_BUILD_SABURTALO"
 ENV_TAG = "RIDGE_WORLD_ENV_SABURTALO"
 TILE_SIZE_M = 256.0
 MAX_BUILDINGS = 12000
+MAX_BUILDING_FLOORS = 50000
+MAX_STAIR_FLIGHTS = 30000
 MAX_ROAD_SEGMENTS = 50000
 MAX_POI = 10000
 MAX_TREES = 10000
@@ -49,6 +53,9 @@ MAJOR_ROAD_CLASSES = {"motorway", "trunk", "primary", "secondary", "tertiary"}
 
 MATERIAL_SPECS = {
     "building_shell": ("M_Ridge_Concrete", (0.46, 0.43, 0.38), 0.86),
+    "building_floors": ("M_Ridge_InteriorFloor", (0.38, 0.36, 0.32), 0.92),
+    "building_stairs": ("M_Ridge_InteriorStairs", (0.34, 0.33, 0.30), 0.90),
+    "building_entry": ("M_Ridge_Entrance", (0.27, 0.23, 0.19), 0.74),
     "building_windows": ("M_Ridge_Glass", (0.035, 0.085, 0.115), 0.20),
     "balconies": ("M_Ridge_Balcony", (0.58, 0.55, 0.49), 0.78),
     "roads": ("M_Ridge_Asphalt", (0.065, 0.075, 0.082), 0.94),
@@ -411,8 +418,177 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
                     counters["balconies"] += 1
 
 
+def building_axis(polygon, center):
+    points = [(float(point[0]), float(point[1])) for point in polygon]
+    cx, cy = float(center[0]), float(center[1])
+    cxx = sum((p[0] - cx) ** 2 for p in points) / max(1, len(points))
+    cyy = sum((p[1] - cy) ** 2 for p in points) / max(1, len(points))
+    cxy = sum((p[0] - cx) * (p[1] - cy) for p in points) / max(1, len(points))
+    angle = 0.5 * math.atan2(2.0 * cxy, cxx - cyy)
+    ux, uy = math.cos(angle), math.sin(angle)
+    vx, vy = -uy, ux
+    pu = [p[0] * ux + p[1] * uy for p in points]
+    pv = [p[0] * vx + p[1] * vy for p in points]
+    span_u, span_v = max(pu) - min(pu), max(pv) - min(pv)
+    if span_v > span_u:
+        return angle + math.pi * 0.5, span_v, span_u
+    return angle, span_u, span_v
+
+
+def select_building_doorways(polygon, props):
+    ring = clean_ring(polygon)
+    if signed_area(ring) < 0:
+        ring.reverse()
+    mapped = props.get("entrances_local_m") or []
+    doorways = []
+    positions = []
+    for entrance in mapped:
+        point = entrance.get("position_local_m") if isinstance(entrance, dict) else None
+        if not isinstance(point, list) or len(point) < 2:
+            continue
+        px, py = float(point[0]), float(point[1])
+        best = None
+        for edge_index, a in enumerate(ring):
+            b = ring[(edge_index + 1) % len(ring)]
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length_sq = dx * dx + dy * dy
+            if length_sq <= 0.1:
+                continue
+            t = max(0.0, min(1.0, ((px - a[0]) * dx + (py - a[1]) * dy) / length_sq))
+            qx, qy = a[0] + dx * t, a[1] + dy * t
+            distance = math.hypot(px - qx, py - qy)
+            if best is None or distance < best[0]:
+                best = (distance, edge_index, t, (qx, qy))
+        if best and best[0] <= 12.0:
+            _, edge_index, t, snapped = best
+            edge_length = math.dist(ring[edge_index], ring[(edge_index + 1) % len(ring)])
+            width = min(1.25, max(0.9, edge_length * 0.28))
+            if any(item[0] == edge_index and abs(item[1] - t) * edge_length < 1.6 for item in doorways):
+                continue
+            doorways.append((edge_index, t, width, 2.15))
+            positions.append({
+                "edge_index": edge_index,
+                "center_t": t,
+                "position_local_m": [round(snapped[0], 3), round(snapped[1], 3)],
+                "source": "osm_mapped_entrance",
+            })
+    if doorways:
+        return ring, doorways, positions, "osm_mapped"
+    # Where source data has no entrance, cut one conservative proxy doorway on the longest façade.
+    longest = max(
+        range(len(ring)),
+        key=lambda index: math.dist(ring[index], ring[(index + 1) % len(ring)]),
+    )
+    edge_length = math.dist(ring[longest], ring[(longest + 1) % len(ring)])
+    if edge_length < 1.5:
+        return ring, [], [], "unavailable"
+    doorways.append((longest, 0.5, min(1.1, edge_length * 0.55), 2.15))
+    a, b = ring[longest], ring[(longest + 1) % len(ring)]
+    position = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]
+    positions.append({
+        "edge_index": longest,
+        "center_t": 0.5,
+        "position_local_m": [round(position[0], 3), round(position[1], 3)],
+        "source": "generated_entrance_proxy",
+    })
+    return ring, doorways, positions, "generated_proxy"
+
+
+def add_building_entry_canopies(buckets, ring, door_positions, base_z, counters):
+    for door in door_positions:
+        edge_index = int(door["edge_index"])
+        a = ring[edge_index]
+        b = ring[(edge_index + 1) % len(ring)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        if length < 0.5:
+            continue
+        t = float(door["center_t"])
+        cx = float(a[0]) + dx * t
+        cy = float(a[1]) + dy * t
+        nx, ny = dy / length, -dx / length
+        canopy_x = cx + nx * 0.55
+        canopy_y = cy + ny * 0.55
+        yaw = math.degrees(math.atan2(dy, dx))
+        add_horizontal_rect(buckets, "building_entry", canopy_x, canopy_y,
+                            base_z + 2.28, 1.0, 1.65, yaw)
+        for side in (-0.62, 0.62):
+            px = cx + (dx / length) * side + nx * 0.75
+            py = cy + (dy / length) * side + ny * 0.75
+            add_vertical_cylinder(buckets, "building_entry", px, py, base_z, 0.045, 2.25, sides=6)
+        counters["building_entry_canopies"] += 1
+
+
+def add_building_interiors(buckets, polygon, center, origin, base_z, height, floors, counters):
+    floor_height = height / max(1, floors)
+    ring = clean_ring(polygon)
+    if signed_area(ring) < 0:
+        ring.reverse()
+
+    for floor_index in range(floors):
+        if counters["building_floorplates"] >= MAX_BUILDING_FLOORS:
+            counters["interior_floor_budget_skipped"] += floors - floor_index
+            break
+        elevations = [base_z] * len(ring)
+        vertices, triangles = polygon_surface_mesh(
+            ring, elevations, origin, base_z,
+            elevation_offset_m=floor_index * floor_height + 0.08,
+        )
+        add_mesh(buckets, "building_floors", center[0], center[1], vertices, triangles)
+        counters["building_floorplates"] += 1
+
+    if floors <= 1:
+        counters["single_floor_buildings"] += 1
+        return
+    if counters["stair_flights"] >= MAX_STAIR_FLIGHTS:
+        counters["stair_budget_skipped"] += floors - 1
+        return
+
+    yaw, major_span, minor_span = building_axis(ring, center)
+    stair_width = min(1.0, max(0.72, minor_span - 0.45))
+    stair_run = min(4.0, major_span - 1.15)
+    if minor_span < 1.55 or stair_run < 2.5:
+        counters["stair_core_not_fit"] += 1
+        return
+
+    ux, uy = math.cos(yaw), math.sin(yaw)
+    vx, vy = -uy, ux
+    half_lane = stair_width * 0.52
+    flights_built = 0
+    for floor_index in range(floors - 1):
+        if counters["stair_flights"] + 2 > MAX_STAIR_FLIGHTS:
+            counters["stair_budget_skipped"] += (floors - 1 - floor_index) * 2
+            break
+        floor_base = base_z + floor_index * floor_height + 0.08
+        first_center = (center[0] - vx * half_lane, center[1] - vy * half_lane)
+        second_center = (center[0] + vx * half_lane, center[1] + vy * half_lane)
+        first_vertices, first_triangles = staircase_mesh(
+            first_center, floor_base, floor_height * 0.5, stair_run, stair_width,
+            8, math.degrees(yaw), origin,
+        )
+        add_mesh(buckets, "building_stairs", first_center[0], first_center[1],
+                 first_vertices, first_triangles)
+        second_vertices, second_triangles = staircase_mesh(
+            second_center, floor_base + floor_height * 0.5, floor_height * 0.5,
+            stair_run, stair_width, 8, math.degrees(yaw) + 180.0, origin,
+        )
+        add_mesh(buckets, "building_stairs", second_center[0], second_center[1],
+                 second_vertices, second_triangles)
+        landing_x = center[0] + ux * (stair_run * 0.5)
+        landing_y = center[1] + uy * (stair_run * 0.5)
+        add_horizontal_rect(
+            buckets, "building_stairs", landing_x, landing_y,
+            floor_base + floor_height * 0.5, stair_width * 1.5, stair_width * 1.5,
+            math.degrees(yaw),
+        )
+        counters["stair_flights"] += 2
+        flights_built += 2
+    counters["buildings_with_stairs"] += 1 if flights_built else 0
+
+
 def import_buildings(features, buckets, counters):
     counters["building_base_elevation_sources"] = Counter()
+    counters["building_entrance_sources"] = Counter()
     for feature in features:
         props = feature.get("properties") or {}
         if props.get("category") != "building":
@@ -445,16 +621,25 @@ def import_buildings(features, buckets, counters):
                 elevation_samples = [building_fallback_z] * len(polygon)
                 facade_props["surface_elevation_m"] = building_fallback_z
                 facade_props["surface_elevations_m"] = elevation_samples
+            floor_count = int(round(float(props.get("levels") or height / 3.1)))
+            floor_count = max(1, min(32, floor_count))
+            normalized_ring, doorways, door_positions, door_source = select_building_doorways(polygon, props)
             vertices, triangles = extruded_building_mesh(
-                polygon, elevation_samples, height, origin, building_fallback_z
+                polygon, elevation_samples, height, origin, building_fallback_z,
+                doorway_edges=doorways,
             )
             add_mesh(buckets, "building_shell", center[0], center[1], vertices, triangles)
             counters["building_meshes"] += 1
-            counters["building_floors_estimated"] += int(round(float(props.get("levels") or height / 3.1)))
+            counters["building_floors_estimated"] += floor_count
             counters["building_base_elevation_sources"][str(props.get("base_elevation_source") or "surface_or_flat_fallback")] += 1
+            counters["building_entrance_sources"][door_source] += 1
+            add_building_entry_canopies(buckets, normalized_ring, door_positions, building_fallback_z, counters)
+            add_building_interiors(
+                buckets, normalized_ring, center, origin, building_fallback_z,
+                height, floor_count, counters,
+            )
             add_facade_details(
-                buckets, facade_props,
-                polygon[:-1] if len(polygon) > 1 and polygon[0] == polygon[-1] else polygon,
+                buckets, facade_props, normalized_ring,
                 origin, height, counters
             )
         except Exception as exc:
@@ -784,7 +969,7 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report):
         actor.set_world_material(materials.get(kind))
         vertices_ue = [unreal.Vector(float(v[0]), float(v[1]), float(v[2])) for v in vertices]
         collision = kind in {
-            "building_shell", "roads", "bridges", "bridge_piers", "sidewalks", "rail", "green"
+            "building_shell", "building_floors", "building_stairs", "roads", "bridges", "bridge_piers", "sidewalks", "rail", "green"
         }
         success = actor.build_world_mesh(vertices_ue, [int(i) for i in triangles], collision)
         if not success:
