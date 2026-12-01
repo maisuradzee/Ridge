@@ -169,7 +169,14 @@ def extruded_building_mesh(
     height_m: float,
     tile_origin_m: Point2,
     fallback_elevation_m: float = 0.0,
+    doorway_edges: Sequence[tuple[int, float, float, float]] | None = None,
 ) -> tuple[list[Point3], list[int]]:
+    """Extrude a footprint and optionally cut ground-floor doorway openings.
+
+    doorway_edges entries are (edge_index, centre_t, width_m, height_m) on the
+    normalized CCW ring. Door openings remove the wall from ground to header
+    while preserving side jambs and the wall above the door.
+    """
     if not math.isfinite(height_m) or height_m <= 0:
         raise ValueError("Building height must be positive and finite")
     ring, roof_triangles = triangulate_ring(points)
@@ -194,12 +201,144 @@ def extruded_building_mesh(
         a, b, c = roof_triangles[index:index + 3]
         triangles.extend((c, b, a))
 
-    # Vertical façade walls; each wall follows its own local terrain elevation.
+    def append_quad(quad: Sequence[Point3]) -> None:
+        base = len(vertices)
+        vertices.extend(quad)
+        triangles.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+
+    opening_map: dict[int, list[tuple[float, float, float]]] = {}
+    for edge_index, center_t, width, opening_height in doorway_edges or []:
+        if edge_index < 0 or edge_index >= count:
+            continue
+        if not all(math.isfinite(float(v)) for v in (center_t, width, opening_height)):
+            continue
+        if width <= 0 or opening_height <= 0:
+            continue
+        opening_map.setdefault(int(edge_index), []).append(
+            (float(center_t), float(width), min(float(opening_height), height_m - 0.25))
+        )
+
+    # Vertical façade walls. Openings are cut at selected entrance edges.
     for index in range(count):
         nxt = (index + 1) % count
-        b0, b1 = index, nxt
-        t0, t1 = index + count, nxt + count
-        triangles.extend((b0, b1, t1, b0, t1, t0))
+        b0, b1 = bottom[index], bottom[nxt]
+        t0, t1 = top[index], top[nxt]
+        edge_length = math.dist(ring[index], ring[nxt])
+        openings = []
+        for center_t, width, opening_height in opening_map.get(index, []):
+            if edge_length <= 0.01:
+                continue
+            half = width / (2.0 * edge_length)
+            left_t = max(0.0, center_t - half)
+            right_t = min(1.0, center_t + half)
+            if right_t - left_t < 0.08:
+                continue
+            openings.append((left_t, right_t, opening_height))
+        openings.sort(key=lambda item: item[0])
+
+        if not openings:
+            triangles.extend((index, nxt, nxt + count, index, nxt + count, index + count))
+            continue
+
+        def lerp3(a: Point3, b: Point3, t: float) -> Point3:
+            return (
+                a[0] + (b[0] - a[0]) * t,
+                a[1] + (b[1] - a[1]) * t,
+                a[2] + (b[2] - a[2]) * t,
+            )
+
+        cursor = 0.0
+        for left_t, right_t, opening_height in openings:
+            left_t = max(cursor, left_t)
+            right_t = max(left_t, right_t)
+            if right_t - left_t < 0.08:
+                continue
+            left_bottom = lerp3(b0, b1, left_t)
+            right_bottom = lerp3(b0, b1, right_t)
+            left_top = lerp3(t0, t1, left_t)
+            right_top = lerp3(t0, t1, right_t)
+            left_door_top = (left_bottom[0], left_bottom[1], left_bottom[2] + opening_height * 100.0)
+            right_door_top = (right_bottom[0], right_bottom[1], right_bottom[2] + opening_height * 100.0)
+
+            if left_t > cursor + 1e-6:
+                cursor_bottom = lerp3(b0, b1, cursor)
+                cursor_top = lerp3(t0, t1, cursor)
+                append_quad((cursor_bottom, left_bottom, left_top, cursor_top))
+
+            append_quad((left_door_top, right_door_top, right_top, left_top))
+            cursor = right_t
+
+        if cursor < 1.0 - 1e-6:
+            cursor_bottom = lerp3(b0, b1, cursor)
+            cursor_top = lerp3(t0, t1, cursor)
+            append_quad((cursor_bottom, b1, t1, cursor_top))
+
+    return vertices, triangles
+
+
+def staircase_mesh(
+    center_xy_m: Point2,
+    base_elevation_m: float,
+    floor_height_m: float,
+    run_m: float,
+    width_m: float,
+    steps: int,
+    yaw_degrees: float,
+    tile_origin_m: Point2,
+) -> tuple[list[Point3], list[int]]:
+    """Create one walkable stair flight, including horizontal treads and vertical risers."""
+    if steps < 2 or min(floor_height_m, run_m, width_m) <= 0:
+        raise ValueError("Stair dimensions and step count must be positive")
+    if not all(math.isfinite(float(v)) for v in (
+        *center_xy_m, base_elevation_m, floor_height_m, run_m, width_m, yaw_degrees
+    )):
+        raise ValueError("Stair geometry must be finite")
+
+    vertices: list[Point3] = []
+    triangles: list[int] = []
+    tread = run_m / steps
+    rise = floor_height_m / steps
+    angle = math.radians(yaw_degrees)
+    cs, sn = math.cos(angle), math.sin(angle)
+    cx, cy = float(center_xy_m[0]), float(center_xy_m[1])
+
+    def world_point(local_x: float, local_y: float, z_m: float) -> Point3:
+        x = cx + local_x * cs - local_y * sn
+        y = cy + local_x * sn + local_y * cs
+        return (
+            (x - tile_origin_m[0]) * 100.0,
+            (y - tile_origin_m[1]) * 100.0,
+            z_m * 100.0,
+        )
+
+    def append_quad(quad: Sequence[Point3]) -> None:
+        base = len(vertices)
+        vertices.extend(quad)
+        triangles.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+
+    x_start = -run_m * 0.5
+    half_width = width_m * 0.5
+    for step_index in range(steps):
+        x0 = x_start + step_index * tread
+        x1 = x0 + tread
+        z0 = base_elevation_m + step_index * rise
+        z1 = z0 + rise
+
+        # Horizontal tread; CCW as viewed from above.
+        append_quad((
+            world_point(x0, -half_width, z1),
+            world_point(x1, -half_width, z1),
+            world_point(x1, half_width, z1),
+            world_point(x0, half_width, z1),
+        ))
+
+        # Vertical riser at the next step edge.
+        append_quad((
+            world_point(x1, -half_width, z0),
+            world_point(x1, half_width, z0),
+            world_point(x1, half_width, z1),
+            world_point(x1, -half_width, z1),
+        ))
 
     return vertices, triangles
 
