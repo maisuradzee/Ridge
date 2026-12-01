@@ -96,6 +96,84 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertEqual(feature["geometry"]["type"], "Polygon")
         self.assertEqual(len(feature["properties"]["center_local_m"]), 2)
 
+    def test_building_with_amenity_preserves_both_shell_and_poi_identity(self) -> None:
+        element = {
+            "type": "way",
+            "id": 303,
+            "tags": {"building": "yes", "amenity": "hospital", "name": "Clinic"},
+            "geometry": [
+                {"lon": 1.0, "lat": 1.0},
+                {"lon": 1.1, "lat": 1.0},
+                {"lon": 1.1, "lat": 1.1},
+                {"lon": 1.0, "lat": 1.0},
+            ],
+        }
+        feature = worldbuild.build_feature(
+            element, IdentityTransformer(), 0.0, 0.0, self.manifest
+        )
+        self.assertEqual(feature["properties"]["category"], "building")
+        self.assertEqual(feature["properties"]["poi_kind"], "hospital")
+        self.assertEqual(feature["properties"]["poi_name"], "Clinic")
+
+    def test_closed_poi_polygon_receives_per_vertex_dsm_samples(self) -> None:
+        element = {
+            "type": "way",
+            "id": 404,
+            "tags": {"amenity": "hospital"},
+            "geometry": [
+                {"lon": 1.0, "lat": 1.0},
+                {"lon": 1.1, "lat": 1.0},
+                {"lon": 1.1, "lat": 1.1},
+                {"lon": 1.0, "lat": 1.0},
+            ],
+        }
+        feature = worldbuild.build_feature(
+            element, IdentityTransformer(), 0.0, 0.0, self.manifest,
+            lambda east, north: 100.0 + east + north,
+        )
+        self.assertEqual(feature["properties"]["category"], "poi")
+        self.assertEqual(len(feature["properties"]["surface_elevations_m"]), 4)
+        self.assertEqual(feature["properties"]["surface_model_kind"], "DSM")
+
+    def test_road_grade_estimates_dsm_building_base_without_using_roof_height(self) -> None:
+        features = [
+            {
+                "properties": {
+                    "category": "road",
+                    "local_geometry": [[0.0, 0.0], [10.0, 0.0]],
+                    "surface_elevations_m": [100.0, 102.0],
+                }
+            },
+            {
+                "properties": {
+                    "category": "building",
+                    "center_local_m": [5.0, 5.0],
+                    "surface_model_kind": "DSM",
+                    "surface_elevation_m": 125.0,
+                    "height_m": 25.0,
+                }
+            },
+        ]
+        summary = worldbuild.assign_building_base_elevations(features)
+        props = features[1]["properties"]
+        self.assertEqual(props["base_elevation_source"], "nearby_road_surface_idw_estimate")
+        self.assertGreaterEqual(props["base_elevation_m"], 100.0)
+        self.assertLessEqual(props["base_elevation_m"], 102.0)
+        self.assertEqual(summary["building_base_elevation_sources"]["dsm_nearby_road_estimate"], 1)
+
+    def test_dtm_uses_building_footprint_surface_samples_directly(self) -> None:
+        features = [{
+            "properties": {
+                "category": "building",
+                "surface_model_kind": "DTM",
+                "surface_elevations_m": [452.1, 452.3, 452.2],
+            }
+        }]
+        worldbuild.assign_building_base_elevations(features)
+        props = features[0]["properties"]
+        self.assertEqual(props["base_elevation_source"], "declared_dtm_building_footprint_median")
+        self.assertAlmostEqual(props["base_elevation_m"], 452.3)
+
     def test_classifier_distinguishes_buildings_roads_and_parks(self) -> None:
         self.assertEqual(worldbuild.classify({"building": "yes"}, False, True), "building")
         self.assertEqual(worldbuild.classify({"highway": "residential"}, False, False), "road")
