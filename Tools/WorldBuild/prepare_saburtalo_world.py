@@ -69,6 +69,14 @@ def parse_measure(value: Any) -> float | None:
 
 
 def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None:
+    # Stations and public-facing facilities should be POIs, not ignored rail geometry.
+    if (
+        tags.get("railway") in {"station", "halt", "tram_stop", "subway_entrance"}
+        or tags.get("amenity") in POI_AMENITIES
+        or tags.get("shop")
+        or tags.get("public_transport")
+    ):
+        return "poi"
     if tags.get("building") and is_closed:
         return "building"
     if tags.get("highway"):
@@ -85,8 +93,6 @@ def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None
         return "green"
     if tags.get("natural") == "tree" and is_node:
         return "tree"
-    if tags.get("amenity") in POI_AMENITIES or tags.get("shop") or tags.get("public_transport"):
-        return "poi"
     return None
 
 
@@ -258,7 +264,7 @@ def build_feature(
         geometry = {"type": "Point", "coordinates": [lon, lat]}
         props["local_geometry"] = [x, y]
         props["center_local_m"] = [x, y]
-    elif closed and category in {"building", "green", "water"}:
+    elif closed and category in {"building", "green", "water", "poi"}:
         ring = close_ring(coords)
         local_ring = localize(ring, transformer, origin_easting, origin_northing)
         geometry = {"type": "Polygon", "coordinates": [ring]}
@@ -303,6 +309,9 @@ def build_feature(
         props["height_source"] = source
         props["levels"] = levels
         props["entrance_tags_present"] = any(k.startswith("entrance") for k in tags)
+    elif category == "poi":
+        props["poi_kind"] = tags.get("amenity") or tags.get("shop") or tags.get("railway") or tags.get("public_transport") or "point_of_interest"
+        props["poi_name"] = tags.get("name") or tags.get("name:ka") or tags.get("ref")
     elif category == "road":
         width, source = road_width(tags, manifest)
         props["width_m"] = width
