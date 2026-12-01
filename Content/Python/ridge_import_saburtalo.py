@@ -682,7 +682,7 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report):
         actor.set_world_material(materials.get(kind))
         vertices_ue = [unreal.Vector(float(v[0]), float(v[1]), float(v[2])) for v in vertices]
         collision = kind in {
-            "building_shell", "roads", "bridges", "sidewalks", "rail", "green"
+            "building_shell", "roads", "bridges", "bridge_piers", "sidewalks", "rail", "green"
         }
         success = actor.build_world_mesh(vertices_ue, [int(i) for i in triangles], collision)
         if not success:
