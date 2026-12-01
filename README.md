@@ -323,9 +323,9 @@ The isolated authoring branch `codex/ridge-saburtalo-worldbuild` starts the firs
 - GIS vector source: OpenStreetMap / Overpass, with ODbL attribution.
 - Terrain source: locally supplied Copernicus DEM GLO-30 GeoTIFF.
 - Projection: EPSG:32638 with a documented world origin and metre-to-centimetre conversion.
-- Output: georeferenced world package, DEM elevation samples, 16-bit Landscape heightmap, editable World Partition greybox importer.
+- Output: georeferenced world package, typed DSM/DTM surface samples, 16-bit Landscape heightmap, polygon mesh geometry tools and a World Partition procedural-mesh importer with 256 m mesh chunks, generated starter materials, façades, sidewalks, rail, trees and POI anchors.
 - Enterable buildings remain a separate authoring gate: exterior massing proxies are not interiors. Each represented floor must be traversable before a building is marked gameplay-enterable.
 
-See [docs/66_SABURTALO_WORLD_BUILD_GE.md](docs/66_SABURTALO_WORLD_BUILD_GE.md), [world manifest](Tools/WorldBuild/saburtalo_world_manifest.json), and [authoring tools](Tools/WorldBuild/).
+See [docs/66_SABURTALO_WORLD_BUILD_GE.md](docs/66_SABURTALO_WORLD_BUILD_GE.md), [world manifest](Tools/WorldBuild/saburtalo_world_manifest.json), [authoring tools](Tools/WorldBuild/), and [world-build static validator](Tools/WorldBuild/validate_worldbuild.py). CI now reports 27/27 static world-build checks and 22/22 unit tests PASS on branch head 2026-12-01. This proves source contracts and geometry helper tests only, not a UE compile or Editor build.
 
 Local world-build and Unreal Editor import have not yet been executed in CI. The current files are the construction pipeline and first greybox authoring layer, not a shipped `.umap` or a runtime-verified playable city. UBT/UHT, Landscape import, NavMesh, collision, PIE, Dedicated Server and 500 connected Unreal-player tests remain separate acceptance gates.
