@@ -118,13 +118,13 @@ def feature_line(props):
     return []
 
 
-def ground_z(props, index=None):
-    samples = props.get("ground_elevations_m") or []
+def surface_z(props, index=None):
+    samples = props.get("surface_elevations_m") or []
     if index is not None and 0 <= index < len(samples):
         value = samples[index]
         if isinstance(value, (int, float)) and math.isfinite(float(value)):
             return float(value)
-    value = props.get("ground_elevation_m")
+    value = props.get("surface_elevation_m")
     if isinstance(value, (int, float)) and math.isfinite(float(value)):
         return float(value)
     valid = [float(v) for v in samples if isinstance(v, (int, float)) and math.isfinite(float(v))]
@@ -217,11 +217,11 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
         floors = int(round(height_m / 3.1))
     floors = max(1, min(floors, 32))
     floor_height = height_m / floors
-    elevations = props.get("ground_elevations_m") or []
+    elevations = props.get("surface_elevations_m") or []
     if len(elevations) == len(polygon) + 1:
         elevations = elevations[:-1]
     if len(elevations) != len(polygon):
-        fallback = ground_z(props)
+        fallback = surface_z(props)
         elevations = [fallback] * len(polygon)
 
     building_is_residential = building_kind in {
@@ -312,7 +312,7 @@ def import_buildings(features, buckets, counters):
                 math.floor(float(center[1]) / TILE_SIZE_M) * TILE_SIZE_M,
             )
             vertices, triangles = extruded_building_mesh(
-                polygon, props.get("ground_elevations_m"), height, origin, ground_z(props)
+                polygon, props.get("surface_elevations_m"), height, origin, surface_z(props)
             )
             add_mesh(buckets, "building_shell", center[0], center[1], vertices, triangles)
             counters["building_meshes"] += 1
@@ -337,9 +337,9 @@ def import_roads_and_rail(features, buckets, counters):
         if len(path) < 2:
             continue
         tags = props.get("tags") or {}
-        heights = props.get("ground_elevations_m") or []
+        heights = props.get("surface_elevations_m") or []
         if len(heights) != len(path):
-            heights = [ground_z(props)] * len(path)
+            heights = [surface_z(props)] * len(path)
 
         if category == "road":
             width = float(props.get("width_m") or 6.0)
@@ -363,7 +363,7 @@ def import_roads_and_rail(features, buckets, counters):
                     math.floor(mid_y / TILE_SIZE_M) * TILE_SIZE_M,
                 )
                 verts, tris = road_strip_mesh([a, b], [heights[index], heights[index + 1]],
-                                              width, origin, ground_z(props), vertical_offset_m=0.06)
+                                              width, origin, surface_z(props), vertical_offset_m=0.06)
                 add_mesh(buckets, "roads", mid_x, mid_y, verts, tris)
                 counters["road_segments"] += 1
 
@@ -371,7 +371,7 @@ def import_roads_and_rail(features, buckets, counters):
                     for side in (-1.0, 1.0):
                         sv, st = road_strip_mesh(
                             [a, b], [heights[index], heights[index + 1]],
-                            1.7, origin, ground_z(props),
+                            1.7, origin, surface_z(props),
                             lateral_offset_m=side * (width * 0.5 + 0.95),
                             vertical_offset_m=0.18,
                         )
@@ -381,7 +381,7 @@ def import_roads_and_rail(features, buckets, counters):
                 if road_class in MAJOR_ROAD_CLASSES:
                     mv, mt = road_strip_mesh(
                         [a, b], [heights[index], heights[index + 1]],
-                        0.12, origin, ground_z(props), vertical_offset_m=0.145,
+                        0.12, origin, surface_z(props), vertical_offset_m=0.145,
                     )
                     add_mesh(buckets, "road_markings", mid_x, mid_y, mv, mt)
 
@@ -423,10 +423,10 @@ def import_roads_and_rail(features, buckets, counters):
                 segment = [a, b]
                 segment_z = [heights[index], heights[index + 1]]
                 for offset in (-0.7175, 0.7175):
-                    rv, rt = road_strip_mesh(segment, segment_z, 0.14, origin, ground_z(props),
+                    rv, rt = road_strip_mesh(segment, segment_z, 0.14, origin, surface_z(props),
                                              lateral_offset_m=offset, vertical_offset_m=0.23)
                     add_mesh(buckets, "rail", mid_x, mid_y, rv, rt)
-                bed_v, bed_t = road_strip_mesh(segment, segment_z, 1.9, origin, ground_z(props),
+                bed_v, bed_t = road_strip_mesh(segment, segment_z, 1.9, origin, surface_z(props),
                                                vertical_offset_m=0.12)
                 add_mesh(buckets, "rail", mid_x, mid_y, bed_v, bed_t)
                 counters["rail_segments"] += 1
@@ -449,9 +449,9 @@ def import_green_water(features, buckets, counters):
         try:
             vertices, triangles = polygon_surface_mesh(
                 polygon,
-                props.get("ground_elevations_m"),
+                props.get("surface_elevations_m"),
                 origin,
-                ground_z(props),
+                surface_z(props),
                 elevation_offset_m=0.18 if kind == "water" else 0.02,
             )
             add_mesh(buckets, "green" if kind == "green" else "water",
@@ -471,7 +471,7 @@ def import_trees_poi(features, buckets, counters):
             point = props.get("local_geometry")
             if not isinstance(point, list) or len(point) < 2 or not isinstance(point[0], (int, float)):
                 continue
-            x, y, z = float(point[0]), float(point[1]), ground_z(props)
+            x, y, z = float(point[0]), float(point[1]), surface_z(props)
             add_vertical_cylinder(buckets, "trees", x, y, z, 0.16, 2.2)
             add_cone(buckets, "trees", x, y, z + 2.0, 1.45, 2.7)
             counters["tree_proxies"] += 1
@@ -484,7 +484,7 @@ def import_trees_poi(features, buckets, counters):
             if not isinstance(local[0], (int, float)):
                 continue
             x, y = float(local[0]), float(local[1])
-            z = ground_z(props)
+            z = surface_z(props)
             # Low-profile location anchor; final map labels and POI interaction are separate gameplay systems.
             add_vertical_cylinder(buckets, "poi", x, y, z + 0.05, 0.28, 1.8)
             counters["poi_anchors"] += 1
@@ -655,13 +655,13 @@ def place_player_start(actor_api, features):
         if props.get("category") != "road":
             continue
         path = feature_line(props)
-        heights = props.get("ground_elevations_m") or []
+        heights = props.get("surface_elevations_m") or []
         for index, point in enumerate(path[:-1]):
             x, y = float(point[0]), float(point[1])
             distance = x * x + y * y
             if distance < best_distance:
                 best_distance = distance
-                z = heights[index] if index < len(heights) and isinstance(heights[index], (int, float)) else ground_z(props)
+                z = heights[index] if index < len(heights) and isinstance(heights[index], (int, float)) else surface_z(props)
                 best = (x, y, float(z))
     if best is None:
         return "no_road_spawn_candidate"
