@@ -65,6 +65,15 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "PythonScriptPlugin enabled for editor authoring")
     add("procedural_mesh_plugin", enabled_plugins.get("ProceduralMeshComponent") is True,
         "ProceduralMeshComponent enabled")
+    add("world_partition_hlod_plugin",
+        enabled_plugins.get("WorldPartitionHLODUtilities") is True and
+        any(
+            item.get("Name") == "WorldPartitionHLODUtilities" and
+            item.get("TargetAllowList") == ["Editor"]
+            for item in project.get("Plugins", [])
+            if isinstance(item, dict)
+        ),
+        "WorldPartitionHLODUtilities is enabled for the Editor target only")
     add("procedural_mesh_build_dependency", '"ProceduralMeshComponent"' in read(build_path),
         "RIDGE module links ProceduralMeshComponent")
 
