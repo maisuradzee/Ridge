@@ -93,6 +93,7 @@ def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None
         or tags.get("historic")
         or tags.get("office")
         or tags.get("craft")
+        or tags.get("entrance")
         or tags.get("highway") in {"bus_stop", "services", "rest_area"}
     ):
         return "poi"
@@ -193,6 +194,7 @@ def overpass_query(bbox: dict[str, float]) -> str:
         f'node["historic"]{box};',
         f'node["office"]{box};',
         f'node["craft"]{box};',
+        f'node["entrance"]{box};',
         f'node["highway"="bus_stop"]{box};',
         f'node["railway"="station"]{box};',
         f'node["natural"="tree"]{box};',
@@ -357,6 +359,7 @@ def build_feature(
             props["poi_kind"] = (
                 tags.get("amenity") or tags.get("shop") or tags.get("public_transport")
                 or tags.get("tourism") or tags.get("historic") or tags.get("office") or tags.get("craft")
+                or tags.get("entrance")
             )
             props["poi_name"] = tags.get("name") or tags.get("name:ka") or tags.get("ref")
     elif category == "poi":
@@ -504,6 +507,115 @@ def assign_building_base_elevations(features: list[dict[str, Any]]) -> dict[str,
     }
 
 
+def _point_in_ring(point: tuple[float, float], ring: list[list[float]]) -> bool:
+    x, y = point
+    inside = False
+    if len(ring) < 3:
+        return False
+    previous = ring[-1]
+    for current in ring:
+        x1, y1 = float(previous[0]), float(previous[1])
+        x2, y2 = float(current[0]), float(current[1])
+        if ((y1 > y) != (y2 > y)):
+            intersection_x = (x2 - x1) * (y - y1) / ((y2 - y1) or 1e-12) + x1
+            if x < intersection_x:
+                inside = not inside
+        previous = current
+    return inside
+
+
+def _point_segment_distance(
+    point: tuple[float, float],
+    a: tuple[float, float],
+    b: tuple[float, float],
+) -> tuple[float, float]:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length_sq = dx * dx + dy * dy
+    if length_sq <= 1e-9:
+        return math.dist(point, a), 0.0
+    t = max(0.0, min(1.0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length_sq))
+    projected = (a[0] + dx * t, a[1] + dy * t)
+    return math.dist(point, projected), t
+
+
+def attach_entrance_nodes(features: list[dict[str, Any]]) -> dict[str, Any]:
+    """Attach mapped entrance nodes to nearby building polygons without inventing source IDs."""
+    cell_size = 128.0
+    building_grid: dict[tuple[int, int], list[int]] = defaultdict(list)
+    buildings: list[tuple[dict[str, Any], list[list[float]], tuple[float, float, float, float]]] = []
+    entrance_features = []
+
+    for feature in features:
+        props = feature.get("properties") or {}
+        if props.get("category") == "building":
+            geometry = props.get("local_geometry") or []
+            if not geometry or not isinstance(geometry[0], list):
+                continue
+            ring = geometry[0]
+            points = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring
+            if len(points) < 3:
+                continue
+            min_x = min(float(point[0]) for point in points)
+            max_x = max(float(point[0]) for point in points)
+            min_y = min(float(point[1]) for point in points)
+            max_y = max(float(point[1]) for point in points)
+            index = len(buildings)
+            buildings.append((props, points, (min_x, min_y, max_x, max_y)))
+            for cell_x in range(math.floor((min_x - 16.0) / cell_size), math.floor((max_x + 16.0) / cell_size) + 1):
+                for cell_y in range(math.floor((min_y - 16.0) / cell_size), math.floor((max_y + 16.0) / cell_size) + 1):
+                    building_grid[(cell_x, cell_y)].append(index)
+        elif props.get("category") == "poi" and props.get("poi_kind") == "entrance":
+            local = props.get("local_geometry")
+            if isinstance(local, list) and len(local) >= 2 and isinstance(local[0], (int, float)):
+                entrance_features.append((props, (float(local[0]), float(local[1]))))
+
+    attached = 0
+    unmatched = 0
+    for entrance_props, point in entrance_features:
+        cx, cy = math.floor(point[0] / cell_size), math.floor(point[1] / cell_size)
+        candidate_indices: set[int] = set()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                candidate_indices.update(building_grid.get((cx + dx, cy + dy), []))
+        best: tuple[float, dict[str, Any]] | None = None
+        for index in candidate_indices:
+            building_props, ring, bounds = buildings[index]
+            min_x, min_y, max_x, max_y = bounds
+            if point[0] < min_x - 16.0 or point[0] > max_x + 16.0 or point[1] < min_y - 16.0 or point[1] > max_y + 16.0:
+                continue
+            is_inside = _point_in_ring(point, ring)
+            nearest = float("inf")
+            for edge_index, a in enumerate(ring):
+                b = ring[(edge_index + 1) % len(ring)]
+                distance, _ = _point_segment_distance(
+                    point,
+                    (float(a[0]), float(a[1])),
+                    (float(b[0]), float(b[1])),
+                )
+                nearest = min(nearest, distance)
+            if is_inside or nearest <= 12.0:
+                score = 0.0 if is_inside else nearest
+                if best is None or score < best[0]:
+                    best = (score, building_props)
+
+        if best is None:
+            unmatched += 1
+            continue
+        target = best[1]
+        target.setdefault("entrances_local_m", []).append({
+            "position_local_m": [round(point[0], 3), round(point[1], 3)],
+            "osm_node_id": entrance_props.get("osm_id"),
+            "source": "OpenStreetMap_entrance_node",
+        })
+        attached += 1
+
+    return {
+        "mapped_entrance_nodes": len(entrance_features),
+        "entrance_nodes_attached_to_buildings": attached,
+        "entrance_nodes_unmatched": unmatched,
+    }
+
+
 def run_self_test(manifest: dict[str, Any]) -> None:
     height, source, levels = building_height({"building": "apartments", "building:levels": "8"}, manifest)
     assert source == "levels_estimate" and levels == 8 and height == 24.8
@@ -609,6 +721,7 @@ def main() -> int:
         dem_dataset.close()
 
     building_base_summary = assign_building_base_elevations(features)
+    entrance_summary = attach_entrance_nodes(features)
 
     if not features:
         raise SystemExit("No supported features were returned. Check the AOI or Overpass availability.")
@@ -667,6 +780,7 @@ def main() -> int:
         ),
         "surface_model_kind": args.elevation_model if args.dem else "not_available",
         **building_base_summary,
+        **entrance_summary,
         "source_crs": coords["source_crs"],
         "projected_crs": coords["projected_crs"],
         "world_origin": package["metadata"]["world_origin"],
