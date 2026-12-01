@@ -315,3 +315,17 @@ Latest branch CI (2026-11-24): **79/79 source tests**, UE static **37/37**, load
 On branch head 97d67d25064713c1654a60f8f2e7a82d7235cb0d: source regression **79/79 PASS**, UE static **37/37**, load unit **6/6**, backend **55 PASS / 0 FAIL / 2 SKIP**, PostgreSQL **57 PASS / 0 FAIL / 0 SKIP**, virtual API preflight **6,995 requests / 0 errors / 437.31 req/s**.
 
 Evidence: [Stage 5](https://github.com/maisuradzee/Ridge/actions/runs/45364048038) · [PostgreSQL](https://github.com/maisuradzee/Ridge/actions/runs/45364047739). These are not Unreal UBT/UHT or runtime results. The manual Windows build workflow still awaits a registered ridge-ue58 runner.
+
+## Saburtalo 3D world-build foundation
+
+The isolated authoring branch `codex/ridge-saburtalo-worldbuild` starts the first georeferenced Saburtalo 3D world pipeline for Unreal Engine 5.8.
+
+- GIS vector source: OpenStreetMap / Overpass, with ODbL attribution.
+- Terrain source: locally supplied Copernicus DEM GLO-30 GeoTIFF.
+- Projection: EPSG:32638 with a documented world origin and metre-to-centimetre conversion.
+- Output: georeferenced world package, DEM elevation samples, 16-bit Landscape heightmap, editable World Partition greybox importer.
+- Enterable buildings remain a separate authoring gate: exterior massing proxies are not interiors. Each represented floor must be traversable before a building is marked gameplay-enterable.
+
+See [docs/66_SABURTALO_WORLD_BUILD_GE.md](docs/66_SABURTALO_WORLD_BUILD_GE.md), [world manifest](Tools/WorldBuild/saburtalo_world_manifest.json), and [authoring tools](Tools/WorldBuild/).
+
+Local world-build and Unreal Editor import have not yet been executed in CI. The current files are the construction pipeline and first greybox authoring layer, not a shipped `.umap` or a runtime-verified playable city. UBT/UHT, Landscape import, NavMesh, collision, PIE, Dedicated Server and 500 connected Unreal-player tests remain separate acceptance gates.
