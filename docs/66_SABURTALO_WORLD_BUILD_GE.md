@@ -83,3 +83,25 @@ For the 500-player target, do not replicate static street/building geometry per 
 Vector base data: © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0 — https://www.openstreetmap.org/copyright.
 
 Terrain data: Copernicus DEM GLO-30. For adapted GLO-30 data, include the report's "produced using Copernicus WorldDEM-30 ..." notice and the subsequent-user disclaimer. A DTM from another provider must retain that provider's own attribution and licence. Review the relevant terms before release.
+
+
+## World Partition HLOD — distant city representation
+
+The editor importer creates/updates /Game/WorldPartition/HLODLayers/HLOD_Saburtalo_Simplified after GIS package validation and before map mutation. The layer uses MeshSimplify, a 512 m HLOD cell and a 768 m loading range. Its far proxies are configured without collision, distance-field generation or ray tracing; gameplay collision remains on the source actors.
+
+Static exterior/landscape surfaces (building_shell, roads, bridges, bridge piers, sidewalks, rail, green surfaces and mapped tree geometry) are marked as HLOD source components and assigned to the layer. Interior floorplates/stairs and small detail surfaces are excluded so distant building proxies remain exterior massing rather than carrying interior gameplay geometry. The HLOD batching policy is None, allowing the simplified-mesh builder to reduce the source geometry.
+
+After running the importer and saving the map, run the two-stage commandlet from a Windows PowerShell session with UE 5.8 installed:
+
+~~~powershell
+.\Tools\WorldBuild\Build-SaburtaloHLODs.ps1 -EngineRoot "C:\Program Files\Epic Games\UE_5.8"
+~~~
+
+The script first runs -SetupHLODs, then -BuildHLODs, stores separate logs in Saved\Logs\RIDGE_HLOD, and stops on any non-zero exit code. Do not run it until the importer has created the HLOD Layer asset and the world map has been saved.
+
+HLOD readiness is split into separate gates:
+1. Source assignment — the importer sets the actor/component flags and HLOD Layer asset reference.
+2. Proxy generation — the UE 5.8 commandlet must complete both stages.
+3. Visual/runtime QA — inspect HLOD proxies for missing materials, silhouette gaps, broken bridges/roads and pop-in; then test streaming transitions in PIE and a packaged build.
+
+The automated GitHub checks validate source wiring and the commandlet runner only. They do not generate HLOD proxy assets, verify the HLOD builder's support for the generated ProceduralMesh components, measure draw calls, or confirm streaming transitions. Keep the WorldBuild PR in Draft until these UE 5.8 checks pass.
