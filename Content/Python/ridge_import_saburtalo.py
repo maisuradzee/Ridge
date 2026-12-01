@@ -20,7 +20,9 @@ REPORT_PATH = os.path.join(
 MANIFEST_PATH = os.path.join(
     PROJECT_ROOT, "Tools", "WorldBuild", "saburtalo_world_manifest.json"
 )
+sys.path.insert(0, PROJECT_ROOT)
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "Tools", "WorldBuild"))
+from validate_world_package import validate_world_package
 from mesh_geometry import (
     clean_ring,
     extruded_building_mesh,
@@ -1156,6 +1158,16 @@ def place_player_start(actor_api, features, build_id):
 def main():
     package = read_json(WORLD_PACKAGE)
     manifest = read_json(MANIFEST_PATH)
+    package_validation = validate_world_package(package, manifest)
+    if package_validation["status"] == "FAIL":
+        raise RuntimeError(
+            "GeoJSON package validation failed before any map mutation: "
+            + json.dumps(package_validation, ensure_ascii=False)
+        )
+    if package_validation["warnings"]:
+        for warning in package_validation["warnings"]:
+            unreal.log_warning("RIDGE WorldBuild package QA: " + str(warning))
+
     features = package.get("features") or []
     if not features:
         raise RuntimeError("No GIS features in world package. Run prepare_saburtalo_world.py first.")
@@ -1188,6 +1200,12 @@ def main():
         "world_partition": True,
         "removed_previous_import_actors": 0,
         "input_feature_count": len(features),
+        "package_validation": {
+            "status": package_validation["status"],
+            "feature_count": package_validation["feature_count"],
+            "unique_osm_ids": package_validation.get("unique_osm_ids", 0),
+            "warnings": package_validation["warnings"],
+        },
         "counters": dict(counters),
         "material_assets": {
             kind: material.get_path_name() if material else None
