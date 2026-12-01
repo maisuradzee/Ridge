@@ -296,12 +296,15 @@ def build_feature(
             for point in sample_points
         ]
         valid_samples = [value for value in sampled if value is not None]
-        props["ground_elevations_m"] = sampled
-        props["ground_elevation_m"] = (
+        props["surface_elevations_m"] = sampled
+        props["surface_elevation_m"] = (
             round(sorted(valid_samples)[len(valid_samples) // 2], 3)
             if valid_samples else None
         )
-        props["ground_elevation_source"] = "copernicus_dem_sample" if valid_samples else "nodata"
+        props["surface_elevation_source"] = (
+            "declared_" + args.elevation_model.lower() + "_sample" if valid_samples else "nodata"
+        )
+        props["surface_model_kind"] = args.elevation_model
 
     if category == "building":
         height, source, levels = building_height(tags, manifest)
@@ -350,7 +353,9 @@ def main() -> int:
     parser.add_argument("--self-test", action="store_true", help="Run offline classification and metadata tests")
     parser.add_argument("--raw", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
-    parser.add_argument("--dem", type=Path, default=None, help="Optional local DEM GeoTIFF; samples elevations onto roads/buildings/POIs")
+    parser.add_argument("--dem", type=Path, default=None, help="Optional local elevation GeoTIFF; samples surface elevations onto roads/buildings/POIs")
+    parser.add_argument("--elevation-model", choices=("DSM", "DTM"), default="DSM",
+                        help="Declare whether the supplied raster is a surface model (DSM) or bare-earth terrain model (DTM)")
     args = parser.parse_args()
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -458,7 +463,8 @@ def main() -> int:
             "license": "ODbL-1.0",
             "license_url": "https://www.openstreetmap.org/copyright",
             "height_estimates_are_not_survey_data": True,
-            "ground_elevation_source": str(args.dem) if args.dem else "not_sampled",
+            "surface_elevation_source": str(args.dem) if args.dem else "not_sampled",
+            "surface_model_kind": args.elevation_model if args.dem else "not_available",
         },
         "features": features,
     }
@@ -481,9 +487,10 @@ def main() -> int:
             f["properties"].get("width_source", "not_applicable")
             for f in features if f["properties"]["category"] == "road"
         )),
-        "ground_elevation_sampled_features": sum(
-            1 for f in features if f["properties"].get("ground_elevation_source") == "copernicus_dem_sample"
+        "surface_elevation_sampled_features": sum(
+            1 for f in features if str(f["properties"].get("surface_elevation_source", "")).startswith("declared_")
         ),
+        "surface_model_kind": args.elevation_model if args.dem else "not_available",
         "source_crs": coords["source_crs"],
         "projected_crs": coords["projected_crs"],
         "world_origin": package["metadata"]["world_origin"],
@@ -493,7 +500,9 @@ def main() -> int:
             "Estimated building heights and road widths are visual proxies, not survey measurements.",
             "The AOI is a gameplay authoring rectangle, not an official administrative boundary.",
             "Terrain, materials, building interiors, navigation and runtime behavior are separate acceptance gates.",
-            "No --dem means terrain-aligned ground elevations are not sampled; the UE greybox will use a flat zero-height placeholder."
+            "Copernicus GLO-30 is a DSM and includes buildings/vegetation; do not treat it as bare-earth ground truth.",
+            "For final road crowns, building pads, stairs and ramps, supply a survey-grade DTM and pass --elevation-model DTM.",
+            "No --dem means elevation samples are not attached; the UE greybox uses a flat zero-height placeholder."
         ],
     }
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
