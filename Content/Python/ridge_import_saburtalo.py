@@ -217,9 +217,9 @@ def add_ellipsoid(buckets, kind, x_m, y_m, z_m, radius_x_m, radius_y_m, radius_z
     triangles = []
     for segment in range(segments):
         nxt = (segment + 1) % segments
-        triangles.extend((top_index, nxt, segment))
+        triangles.extend((top_index, segment, nxt))
         last_ring = (rings - 2) * segments
-        triangles.extend((bottom_index, last_ring + segment, last_ring + nxt))
+        triangles.extend((bottom_index, last_ring + nxt, last_ring + segment))
     for ring_index in range(rings - 2):
         first = ring_index * segments
         second = (ring_index + 1) * segments
@@ -227,7 +227,12 @@ def add_ellipsoid(buckets, kind, x_m, y_m, z_m, radius_x_m, radius_y_m, radius_z
             nxt = (segment + 1) % segments
             a, b, d, e = first + segment, first + nxt, second + nxt, second + segment
             triangles.extend((a, b, d, a, d, e))
-    add_mesh(buckets, kind, x_m, y_m, vertices, triangles)
+    # Emit back faces as well for leaf canopies, which may be viewed from below.
+    double_sided = []
+    for index in range(0, len(triangles), 3):
+        a, b, d = triangles[index:index + 3]
+        double_sided.extend((a, b, d, a, d, b))
+    add_mesh(buckets, kind, x_m, y_m, vertices, double_sided)
 
 
 def add_bus_shelter(buckets, x_m, y_m, z_m, yaw_degrees=0.0):
@@ -694,7 +699,11 @@ def import_trees_poi(features, buckets, counters):
                 or tags.get("public_transport") == "platform"
             )
             if is_bus_stop and counters["bus_shelters"] < 1500 and tags.get("shelter", "yes") != "no":
-                add_bus_shelter(buckets, x, y, z, float(tags.get("direction", 0) or 0))
+                try:
+                    shelter_yaw = float(str(tags.get("direction", "0")).replace("°", ""))
+                except (TypeError, ValueError):
+                    shelter_yaw = 0.0
+                add_bus_shelter(buckets, x, y, z, shelter_yaw)
                 counters["bus_shelters"] += 1
             # Low-profile location anchor; final map labels and POI interaction are separate gameplay systems.
             add_vertical_cylinder(buckets, "poi", x, y, z + 0.05, 0.28, 1.8)
