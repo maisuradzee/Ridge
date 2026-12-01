@@ -159,7 +159,7 @@ def overpass_query(bbox: dict[str, float]) -> str:
         f'node["railway"="station"]{box};',
         f'node["natural"="tree"]{box};',
     ]
-    return "[out:json][timeout:180];\\n(\\n" + "\\n".join(selectors) + "\\n);\\nout body center geom;"
+    return "[out:json][timeout:180];\n(\n" + "\n".join(selectors) + "\n);\nout body center geom;"
 
 
 def fetch_overpass(query: str) -> dict[str, Any]:
@@ -186,7 +186,7 @@ def fetch_overpass(query: str) -> dict[str, Any]:
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
             errors.append(f"{endpoint}: {exc}")
             time.sleep(1.5)
-    raise RuntimeError("All Overpass endpoints failed:\\n" + "\\n".join(errors))
+    raise RuntimeError("All Overpass endpoints failed:\n" + "\n".join(errors))
 
 
 def get_coordinates(element: dict[str, Any]) -> list[tuple[float, float]]:
@@ -229,6 +229,7 @@ def build_feature(
     origin_easting: float,
     origin_northing: float,
     manifest: dict[str, Any],
+    dem_sampler: Any = None,
 ) -> dict[str, Any] | None:
     tags = {str(k): str(v) for k, v in element.get("tags", {}).items()}
     coords = get_coordinates(element)
@@ -277,6 +278,25 @@ def build_feature(
             round(sum(p[1] for p in local_line) / len(local_line), 3),
         ]
 
+    if dem_sampler is not None:
+        if is_node:
+            sample_points = [props["local_geometry"]]
+        elif closed and category in {"building", "green", "water"}:
+            sample_points = props["local_geometry"][0]
+        else:
+            sample_points = props["local_geometry"]
+        sampled = [
+            dem_sampler(origin_easting + float(point[0]), origin_northing + float(point[1]))
+            for point in sample_points
+        ]
+        valid_samples = [value for value in sampled if value is not None]
+        props["ground_elevations_m"] = sampled
+        props["ground_elevation_m"] = (
+            round(sorted(valid_samples)[len(valid_samples) // 2], 3)
+            if valid_samples else None
+        )
+        props["ground_elevation_source"] = "copernicus_dem_sample" if valid_samples else "nodata"
+
     if category == "building":
         height, source, levels = building_height(tags, manifest)
         props["height_m"] = height
@@ -321,6 +341,7 @@ def main() -> int:
     parser.add_argument("--self-test", action="store_true", help="Run offline classification and metadata tests")
     parser.add_argument("--raw", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--dem", type=Path, default=None, help="Optional local DEM GeoTIFF; samples elevations onto roads/buildings/POIs")
     args = parser.parse_args()
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -359,16 +380,47 @@ def main() -> int:
         raw_path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
         fetch_mode = "overpass"
 
+    dem_dataset = None
+    dem_sampler = None
+    if args.dem:
+        if not args.dem.is_file():
+            raise SystemExit(f"DEM file not found: {args.dem}")
+        try:
+            import rasterio
+        except ImportError as exc:
+            raise SystemExit("Missing rasterio. Install Tools/WorldBuild/requirements.txt") from exc
+        dem_dataset = rasterio.open(args.dem)
+        if dem_dataset.crs is None:
+            dem_dataset.close()
+            raise SystemExit("DEM GeoTIFF has no CRS; cannot sample terrain elevations safely.")
+        dem_transformer = Transformer.from_crs(
+            coords["projected_crs"], dem_dataset.crs, always_xy=True
+        )
+
+        def dem_sampler(easting: float, northing: float) -> float | None:
+            source_x, source_y = dem_transformer.transform(easting, northing)
+            sample = next(dem_dataset.sample([(source_x, source_y)], indexes=1, masked=True))
+            if getattr(sample[0], "mask", False):
+                return None
+            value = float(sample[0])
+            if not math.isfinite(value):
+                return None
+            if dem_dataset.nodata is not None and abs(value - float(dem_dataset.nodata)) < 1e-7:
+                return None
+            return round(value, 3)
+
     features: list[dict[str, Any]] = []
     counts: Counter[str] = Counter()
     skipped = 0
     for element in raw.get("elements", []):
-        feature = build_feature(element, transformer, origin_e, origin_n, manifest)
+        feature = build_feature(element, transformer, origin_e, origin_n, manifest, dem_sampler)
         if feature is None:
             skipped += 1
             continue
         features.append(feature)
         counts[feature["properties"]["category"]] += 1
+    if dem_dataset is not None:
+        dem_dataset.close()
 
     if not features:
         raise SystemExit("No supported features were returned. Check the AOI or Overpass availability.")
@@ -397,6 +449,7 @@ def main() -> int:
             "license": "ODbL-1.0",
             "license_url": "https://www.openstreetmap.org/copyright",
             "height_estimates_are_not_survey_data": True,
+            "ground_elevation_source": str(args.dem) if args.dem else "not_sampled",
         },
         "features": features,
     }
@@ -419,6 +472,9 @@ def main() -> int:
             f["properties"].get("width_source", "not_applicable")
             for f in features if f["properties"]["category"] == "road"
         )),
+        "ground_elevation_sampled_features": sum(
+            1 for f in features if f["properties"].get("ground_elevation_source") == "copernicus_dem_sample"
+        ),
         "source_crs": coords["source_crs"],
         "projected_crs": coords["projected_crs"],
         "world_origin": package["metadata"]["world_origin"],
@@ -427,7 +483,8 @@ def main() -> int:
             "OSM geometry completeness depends on local mapping coverage.",
             "Estimated building heights and road widths are visual proxies, not survey measurements.",
             "The AOI is a gameplay authoring rectangle, not an official administrative boundary.",
-            "Terrain, materials, building interiors, navigation and runtime behavior are separate acceptance gates."
+            "Terrain, materials, building interiors, navigation and runtime behavior are separate acceptance gates.",
+            "No --dem means terrain-aligned ground elevations are not sampled; the UE greybox will use a flat zero-height placeholder."
         ],
     }
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
