@@ -126,6 +126,12 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         'def add_vertical_barrier' in importer and
         'counters["bridge_piers"]' in importer and 'road_tunnels_not_drawn_at_surface' in importer,
         "Bridge decks, railings, supports and below-ground tunnel suppression are wired")
+    add("bus_shelter_street_furniture", "def add_bus_shelter" in importer and
+        "bus_shelters" in importer and '"bus_shelter":' in importer,
+        "Bus stops can receive canopy, glazing, posts and bench street furniture")
+    add("broadleaf_tree_mesh", "def add_ellipsoid" in importer and
+        'add_ellipsoid(buckets, "trees"' in importer,
+        "Mapped tree positions receive rounded volumetric canopy proxies")
     add("street_lights_spaced", "next_lamp_m += 40.0" in importer and
         "lamp_offset = width * 0.5" in importer,
         "Street furniture is spaced along road distance and offset from the roadway")
