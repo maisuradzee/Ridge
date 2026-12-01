@@ -230,6 +230,8 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
 
     # OSM rings may arrive clockwise or counter-clockwise; always offset details outwards.
     orientation = 1.0 if signed_area([(float(p[0]), float(p[1])) for p in polygon]) >= 0 else -1.0
+    # Correct face winding so exterior detail remains visible for either source ring orientation.
+    face_triangles = [0, 1, 2, 0, 2, 3] if orientation > 0 else [0, 3, 2, 0, 2, 1]
     # Windows are placed on every sufficiently long exterior edge and are merged per 256 m tile.
     for edge_i in range(len(polygon)):
         a = polygon[edge_i]
@@ -270,7 +272,7 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
                      (cy - dy / length * half - tile_origin[1]) * 100.0,
                      (center_z + half_h) * 100.0),
                 ]
-                add_mesh(buckets, "building_windows", cx, cy, local, [0, 1, 2, 0, 2, 3], tile_origin=tile_origin)
+                add_mesh(buckets, "building_windows", cx, cy, local, face_triangles, tile_origin=tile_origin)
                 counters["facade_windows"] += 1
 
                 if building_is_residential and (j % 3 == 1) and counters["balconies"] < MAX_BALCONIES:
@@ -291,7 +293,7 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
                          (by - dy / length * half + ny * balcony_depth * 0.5 - tile_origin[1]) * 100.0,
                          base_z * 100.0),
                     ]
-                    add_mesh(buckets, "balconies", bx, by, slab, [0, 1, 2, 0, 2, 3], tile_origin=tile_origin)
+                    add_mesh(buckets, "balconies", bx, by, slab, face_triangles, tile_origin=tile_origin)
                     counters["balconies"] += 1
 
 
