@@ -110,6 +110,14 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("mapped_building_entrances", "def attach_entrance_nodes" in prepare and
         "entrances_local_m" in prepare and 'node["entrance"]' in prepare,
         "OSM entrance nodes are linked to the nearest building footprint")
+    add("building_interior_floors_and_stairs", "def add_building_interiors" in importer and
+        "building_floors" in importer and "building_stairs" in importer and
+        "staircase_mesh" in importer and "doorway_edges=doorways" in importer,
+        "Building shells include door openings, per-floor plates and stair cores where footprints permit")
+    add("interior_floor_budget_gate", "MAX_BUILDING_FLOORS" in importer and
+        "buildings_missing_floorplates" in importer and
+        "generated_floorplates != floors" in importer,
+        "Floorplate caps are reported and stair geometry is withheld if floors are incomplete")
     add("tile_chunking", "TILE_SIZE_M = 256.0" in importer and
         "def new_bucket" in importer and "spawn_mesh_chunks" in importer,
         "Procedural geometry is merged into 256 m World Partition chunks")
