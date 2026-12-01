@@ -19,7 +19,8 @@ public:
     bool BuildWorldMesh(
         const TArray<FVector>& Vertices,
         const TArray<int32>& Triangles,
-        bool bCreateCollision
+        bool bCreateCollision,
+        bool bAffectNavigation
     );
 
     UFUNCTION(BlueprintCallable, CallInEditor, Category="RIDGE|World")
