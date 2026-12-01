@@ -46,6 +46,21 @@ MAX_BUILDINGS = 12000
 MAX_BUILDING_FLOORS = 50000
 MAX_VERTICES_PER_MESH_ACTOR = 120000
 MAX_TRIANGLES_PER_MESH_ACTOR = 100000
+HLOD_LAYER_FOLDER = "/Game/WorldPartition/HLODLayers"
+HLOD_LAYER_NAME = "HLOD_Saburtalo_Simplified"
+HLOD_LAYER_ASSET_PATH = HLOD_LAYER_FOLDER + "/" + HLOD_LAYER_NAME
+HLOD_CELL_SIZE_CM = 51200
+HLOD_LOADING_RANGE_CM = 76800.0
+HLOD_SOURCE_SURFACES = {
+    "building_shell",
+    "roads",
+    "bridges",
+    "bridge_piers",
+    "sidewalks",
+    "rail",
+    "green",
+    "trees",
+}
 MAX_STAIR_FLIGHTS = 30000
 MAX_ROAD_SEGMENTS = 50000
 MAX_POI = 10000
@@ -1033,7 +1048,55 @@ def partition_buckets_to_world_tiles(buckets):
     totals["all_meshes_clipped_to_tile_bounds"] = True
     return dict(totals)
 
-def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_id):
+def ensure_hlod_layer():
+    """Create or refresh the Saburtalo simplified-mesh HLOD layer asset."""
+    if not unreal.EditorAssetLibrary.does_directory_exist(HLOD_LAYER_FOLDER):
+        if not unreal.EditorAssetLibrary.make_directory(HLOD_LAYER_FOLDER):
+            raise RuntimeError("Could not create HLOD asset folder: " + HLOD_LAYER_FOLDER)
+
+    layer = unreal.EditorAssetLibrary.load_asset(HLOD_LAYER_ASSET_PATH)
+    if layer is None:
+        asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+        factory = unreal.HLODLayerFactory()
+        layer = asset_tools.create_asset(
+            HLOD_LAYER_NAME,
+            HLOD_LAYER_FOLDER,
+            unreal.HLODLayer,
+            factory,
+        )
+    if layer is None:
+        raise RuntimeError("Could not create or load the Saburtalo HLOD Layer asset")
+
+    layer_type = getattr(unreal.HLODLayerType, "MESH_SIMPLIFY", None)
+    if layer_type is None:
+        raise RuntimeError("UE 5.8 Python API does not expose HLODLayerType.MESH_SIMPLIFY")
+
+    layer.set_editor_property("layer_type", layer_type)
+    layer.set_editor_property("cell_size", HLOD_CELL_SIZE_CM)
+    layer.set_editor_property("loading_range", HLOD_LOADING_RANGE_CM)
+    layer.set_editor_property("is_spatially_loaded", True)
+
+    builder_settings = layer.get_editor_property("hlod_builder_settings")
+    if builder_settings is None:
+        raise RuntimeError("Simplified-mesh HLOD builder settings were not initialized")
+    proxy_settings = builder_settings.get_editor_property("mesh_simplify_settings")
+    if proxy_settings is None:
+        raise RuntimeError("Simplified-mesh proxy settings are unavailable")
+
+    # Far proxies are presentation-only; physics remains on the source actors.
+    proxy_settings.set_editor_property("create_collision", False)
+    proxy_settings.set_editor_property("allow_distance_field", False)
+    proxy_settings.set_editor_property("support_ray_tracing", False)
+    builder_settings.set_editor_property("mesh_simplify_settings", proxy_settings)
+
+    if not unreal.EditorAssetLibrary.save_asset(
+        HLOD_LAYER_ASSET_PATH, only_if_is_dirty=False
+    ):
+        raise RuntimeError("Could not save the Saburtalo HLOD Layer asset")
+    return layer
+
+
+def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_id, hlod_layer):
     emitted = 0
     total_vertices = 0
     total_triangles = 0
@@ -1087,6 +1150,7 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_i
         )
         collision = kind in collision_surfaces
         affects_navigation = collision and kind in navigation_surfaces
+        include_in_hlod = kind in HLOD_SOURCE_SURFACES
         for part_index, (batch_vertices, batch_triangles) in enumerate(mesh_batches):
             actor = actor_api.spawn_actor_from_class(
                 mesh_class,
@@ -1107,10 +1171,21 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_i
                 unreal.Name("RIDGE_TILE:" + str(tx) + ":" + str(ty)),
                 unreal.Name("RIDGE_MESH_BATCH:" + str(part_index + 1)),
             ])
-            try:
-                actor.set_editor_property("is_spatially_loaded", True)
-            except Exception:
-                pass
+            actor.set_editor_property("is_spatially_loaded", True)
+            actor.set_editor_property("enable_auto_lod_generation", include_in_hlod)
+            actor.set_editor_property("hlod_layer", hlod_layer if include_in_hlod else None)
+            procedural_component = actor.get_editor_property("procedural_mesh")
+            if procedural_component is None:
+                actor_api.destroy_actor(actor)
+                raise RuntimeError("ProceduralMeshComponent is missing on " + str(key) + suffix)
+            procedural_component.set_editor_property(
+                "enable_auto_lod_generation", include_in_hlod
+            )
+            batching_policy = getattr(unreal.HLODBatchingPolicy, "NONE", None)
+            if batching_policy is None:
+                actor_api.destroy_actor(actor)
+                raise RuntimeError("UE 5.8 Python API does not expose HLODBatchingPolicy.NONE")
+            procedural_component.set_editor_property("hlod_batching_policy", batching_policy)
             actor.set_world_material(materials.get(kind))
             vertices_ue = [
                 unreal.Vector(float(v[0]), float(v[1]), float(v[2]))
@@ -1142,6 +1217,24 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_i
     report["mesh_batch_limits"] = {
         "max_vertices_per_actor": MAX_VERTICES_PER_MESH_ACTOR,
         "max_triangles_per_actor": MAX_TRIANGLES_PER_MESH_ACTOR,
+    }
+    report["hlod_source_actor_count"] = sum(
+        count for kind, count in batches_by_surface.items()
+        if kind in HLOD_SOURCE_SURFACES
+    )
+    report["hlod_source_batches_by_surface"] = {
+        kind: count for kind, count in batches_by_surface.items()
+        if kind in HLOD_SOURCE_SURFACES
+    }
+    report["hlod_layer"] = {
+        "asset": HLOD_LAYER_ASSET_PATH,
+        "type": "MeshSimplify",
+        "cell_size_cm": HLOD_CELL_SIZE_CM,
+        "loading_range_cm": HLOD_LOADING_RANGE_CM,
+        "proxy_collision": False,
+        "proxy_distance_field": False,
+        "proxy_ray_tracing": False,
+        "status": "ASSIGNED_PENDING_COMMANDLET_BUILD",
     }
 
 
@@ -1280,6 +1373,8 @@ def main():
     if not features:
         raise RuntimeError("No GIS features in world package. Run prepare_saburtalo_world.py first.")
 
+    # Prepare HLOD assets only after source GIS validation and before map mutation.
+    hlod_layer = ensure_hlod_layer()
     map_action = ensure_target_map()
     actor_api = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     mesh_class = unreal.load_class(None, "/Script/RIDGE.RidgeWorldMeshActor")
@@ -1300,7 +1395,7 @@ def main():
 
     materials = ensure_materials()
     result = {
-        "schema": "ridge.saburtalo.unreal-import-report.v2",
+        "schema": "ridge.saburtalo.unreal-import-report.v3",
         "status": "PROCEDURAL_MESH_GREYBOX_IMPORTED",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "build_id": build_id,
@@ -1328,11 +1423,12 @@ def main():
             "Building interior floorplates and stair flights are generated as blockout geometry; only buildings counted in buildings_with_floorplates and buildings_with_stairs have complete generated floor/stair coverage. Generated entrances are clearly tagged and are not verified real doors.",
             "Copernicus GLO-30 is broad terrain data; fine road crowns, ramps, stairs and foundations need survey corrections.",
             "Landscape heightmap import is a separate editor step and must use the matching DEM used for GIS elevation samples.",
-            "Interior walls, room layouts, furniture, lifts, fire egress, accessibility verification, and server-authoritative building interaction remain separate systems."
+            "Interior walls, room layouts, furniture, lifts, fire egress, accessibility verification, and server-authoritative building interaction remain separate systems.",
+            "World Partition HLOD source assignment is configured, but proxy meshes still require the separate UE 5.8 HLOD commandlet setup/build and an Editor/PIE visual QA pass."
         ],
     }
     # Stage the new generation alongside the previous committed import.
-    spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, result, build_id)
+    spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, result, build_id, hlod_layer)
     result["environment_actors_created"] = build_environment(actor_api)
     result["player_start"] = place_player_start(actor_api, features, build_id)
 
