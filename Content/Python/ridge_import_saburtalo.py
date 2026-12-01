@@ -14,11 +14,13 @@ RUN_TAG = "RIDGE_WORLD_BUILD_SABURTALO"
 MAP_PATH = "/Game/Maps/Saburtalo_Blockout/SB_Blockout_01"
 CUBE_PATH = "/Engine/BasicShapes/Cube"
 SPHERE_PATH = "/Engine/BasicShapes/Sphere"
-MAX_BUILDINGS = 9000
-MAX_ROAD_SEGMENTS = 18000
-MAX_GREEN_AREAS = 1200
-MAX_POI = 5000
-MAX_TREES = 1800
+MAX_BUILDINGS = 6000
+MAX_ROAD_SEGMENTS = 6000
+MAX_SIDEWALK_SEGMENTS = 9000
+MAX_GREEN_AREAS = 600
+MAX_POI = 1000
+MAX_TREES = 1000
+MAX_RAIL_SEGMENTS = 1500
 CM_PER_M = 100.0
 
 
@@ -87,6 +89,8 @@ def make_actor(actor_api, mesh, x_m, y_m, z_m, length_m, width_m, height_m, yaw=
         raise RuntimeError("Failed to spawn StaticMeshActor: " + label)
     component = actor.get_editor_property("static_mesh_component")
     component.set_static_mesh(mesh)
+    if kind.startswith(("GREEN", "WATER", "POI", "TREE")):
+        component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
     actor.set_actor_scale3d(unreal.Vector(
         max(length_m, 0.05),
         max(width_m, 0.05),
@@ -230,11 +234,13 @@ def create_roads(actor_api, cube, features, spawned):
             )
             road_count += 1
 
-            if road_class in classes_with_sidewalks:
+            if road_class in classes_with_sidewalks and sidewalk_count < MAX_SIDEWALK_SEGMENTS:
                 inv = 1.0 / max(length, 0.001)
                 perp_x, perp_y = -dy * inv, dx * inv
                 offset = width * 0.5 + 1.0
                 for side in (-1.0, 1.0):
+                    if sidewalk_count >= MAX_SIDEWALK_SEGMENTS:
+                        break
                     sx = mx + perp_x * offset * side
                     sy = my + perp_y * offset * side
                     make_actor(
@@ -250,6 +256,54 @@ def create_roads(actor_api, cube, features, spawned):
             break
     spawned["road_segments"] = road_count
     spawned["sidewalk_segments"] = sidewalk_count
+
+
+def create_rail(actor_api, cube, features, spawned):
+    count = 0
+    for feature in features:
+        props = feature.get("properties") or {}
+        if props.get("category") != "rail":
+            continue
+        tags = props.get("tags") or {}
+        # Avoid drawing underground metro alignments at surface level.
+        if tags.get("tunnel") in {"yes", "true", "1"} or tags.get("location") == "underground":
+            continue
+        path = points_for_feature(props)
+        if len(path) < 2:
+            continue
+        osm_id = str(props.get("osm_id", ""))
+        for index in range(len(path) - 1):
+            p1, p2 = path[index], path[index + 1]
+            dx, dy = float(p2[0]) - float(p1[0]), float(p2[1]) - float(p1[1])
+            length = math.hypot(dx, dy)
+            if length < 3.0:
+                continue
+            mx, my = (float(p1[0]) + float(p2[0])) * 0.5, (float(p1[1]) + float(p2[1])) * 0.5
+            elevations = props.get("ground_elevations_m") or []
+            z1 = float(elevations[index]) if index < len(elevations) and elevations[index] is not None else ground_elevation(props)
+            z2 = float(elevations[index + 1]) if index + 1 < len(elevations) and elevations[index + 1] is not None else ground_elevation(props)
+            yaw = math.degrees(math.atan2(dy, dx))
+            z = (z1 + z2) * 0.5 + 0.25
+            inv = 1.0 / max(length, 0.001)
+            px, py = -dy * inv, dx * inv
+            for side in (-0.7175, 0.7175):
+                make_actor(
+                    actor_api, cube, mx + px * side, my + py * side, z,
+                    length, 0.13, 0.18, yaw,
+                    "RAIL_" + str(count) + "_" + str(int(side * 100)),
+                    "RAIL_PROXY", osm_id,
+                )
+            make_actor(
+                actor_api, cube, mx, my, z - 0.18,
+                length, 1.9, 0.16, yaw,
+                "RAIL_BED_" + str(count), "RAIL_BED_PROXY", osm_id,
+            )
+            count += 1
+            if count >= MAX_RAIL_SEGMENTS:
+                break
+        if count >= MAX_RAIL_SEGMENTS:
+            break
+    spawned["rail_segments"] = count
 
 
 def create_green_and_water(actor_api, cube, features, spawned):
@@ -357,6 +411,7 @@ def main():
     spawned = {}
     create_buildings(actor_api, cube, features, spawned)
     create_roads(actor_api, cube, features, spawned)
+    create_rail(actor_api, cube, features, spawned)
     create_green_and_water(actor_api, cube, features, spawned)
     create_poi(actor_api, cube, features, spawned)
     create_trees(actor_api, cube, sphere, features, spawned)
