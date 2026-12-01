@@ -98,6 +98,8 @@ def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None
         return "poi"
     if tags.get("highway"):
         return "road"
+    if tags.get("waterway") == "riverbank" and is_closed:
+        return "water"
     if tags.get("waterway"):
         return "waterway"
     if tags.get("natural") == "water" or tags.get("water") or tags.get("landuse") == "reservoir":
@@ -191,6 +193,7 @@ def overpass_query(bbox: dict[str, float]) -> str:
         f'node["historic"]{box};',
         f'node["office"]{box};',
         f'node["craft"]{box};',
+        f'node["highway"="bus_stop"]{box};',
         f'node["railway"="station"]{box};',
         f'node["natural"="tree"]{box};',
     ]
