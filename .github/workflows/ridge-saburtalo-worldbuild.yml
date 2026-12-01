@@ -32,6 +32,7 @@ jobs:
             Tools/WorldBuild/prepare_saburtalo_world.py \
             Tools/WorldBuild/build_saburtalo_heightmap.py \
             Tools/WorldBuild/mesh_geometry.py \
+            Tools/WorldBuild/validate_worldbuild.py \
             Content/Python/ridge_import_saburtalo.py
 
       - name: Validate JSON manifests and Unreal project descriptor
@@ -48,4 +49,6 @@ jobs:
           PY
 
       - name: Run Saburtalo GIS and metadata tests
-        run: python -m unittest discover -s Tools/WorldBuild/tests -p "test_*.py" -v
+        run: |
+          python Tools/WorldBuild/validate_worldbuild.py --project-root .
+          python -m unittest discover -s Tools/WorldBuild/tests -p "test_*.py" -v
