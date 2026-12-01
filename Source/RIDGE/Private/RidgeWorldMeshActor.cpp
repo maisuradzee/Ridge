@@ -65,7 +65,21 @@ bool ARidgeWorldMeshActor::BuildWorldMesh(
         bCreateCollision
     );
 
+    if (SurfaceMaterial)
+    {
+        ProceduralMesh->SetMaterial(0, SurfaceMaterial);
+    }
+
     return ProceduralMesh->GetNumSections() == 1;
+}
+
+void ARidgeWorldMeshActor::SetWorldMaterial(UMaterialInterface* Material)
+{
+    SurfaceMaterial = Material;
+    if (ProceduralMesh && SurfaceMaterial)
+    {
+        ProceduralMesh->SetMaterial(0, SurfaceMaterial);
+    }
 }
 
 void ARidgeWorldMeshActor::ClearWorldMesh()
