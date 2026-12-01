@@ -366,6 +366,7 @@ def build_feature(
         props["poi_kind"] = (
             tags.get("amenity") or tags.get("shop") or tags.get("railway")
             or tags.get("public_transport") or tags.get("tourism") or tags.get("historic")
+            or ("entrance" if tags.get("entrance") else None)
             or tags.get("office") or tags.get("craft") or tags.get("highway")
             or "point_of_interest"
         )
