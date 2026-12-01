@@ -6,6 +6,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def geometry_triangle_area(a, b, c):
+    import math
+    ux, uy, uz = b[0] - a[0], b[1] - a[1], (b[2] - a[2]) / 100.0
+    vx, vy, vz = c[0] - a[0], c[1] - a[1], (c[2] - a[2]) / 100.0
+    cx, cy, cz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    return 0.5 * math.sqrt(cx * cx + cy * cy + cz * cz)
 SCRIPT = ROOT / "Tools" / "WorldBuild" / "mesh_geometry.py"
 spec = importlib.util.spec_from_file_location("ridge_mesh_geometry", SCRIPT)
 geometry = importlib.util.module_from_spec(spec)
@@ -204,6 +212,82 @@ class MeshGeometryTests(unittest.TestCase):
     def test_invalid_self_intersecting_ring_fails_closed(self) -> None:
         with self.assertRaises(ValueError):
             geometry.triangulate_ring([(0, 0), (2, 2), (0, 2), (2, 0)])
+
+
+    def test_mesh_triangles_are_clipped_into_individual_world_partition_tiles(self):
+        vertices = [
+            (25000.0, 1000.0, 0.0),
+            (27000.0, 1000.0, 0.0),
+            (27000.0, 3000.0, 200.0),
+        ]
+        tiles, stats = geometry.split_triangle_mesh_by_tiles(
+            vertices, [0, 1, 2], 256.0, (0.0, 0.0)
+        )
+        self.assertEqual(set(tiles), {(0, 0), (1, 0)})
+        self.assertEqual(stats["input_triangles"], 1)
+        self.assertEqual(stats["split_input_triangles"], 1)
+        self.assertGreaterEqual(stats["output_triangles"], 2)
+        for (tx, ty), mesh in tiles.items():
+            for x_cm, y_cm, _ in mesh["vertices"]:
+                self.assertGreaterEqual(x_cm, -1e-6)
+                self.assertLessEqual(x_cm, 25600.0 + 1e-6)
+                self.assertGreaterEqual(y_cm, -1e-6)
+                self.assertLessEqual(y_cm, 25600.0 + 1e-6)
+
+    def test_tile_clipping_preserves_vertical_wall_surface(self):
+        # This triangle is vertical in 3D but has zero area in the XY projection.
+        vertices = [
+            (25600.0, 1000.0, 0.0),
+            (25600.0, 3000.0, 0.0),
+            (25600.0, 3000.0, 500.0),
+        ]
+        tiles, stats = geometry.split_triangle_mesh_by_tiles(
+            vertices, [0, 1, 2], 256.0, (0.0, 0.0)
+        )
+        self.assertEqual(set(tiles), {(1, 0)})
+        self.assertEqual(stats["output_triangles"], 1)
+        self.assertEqual(stats["dropped_degenerate_triangles"], 0)
+        self.assertAlmostEqual(
+            geometry_triangle_area(vertices[0], vertices[1], vertices[2]),
+            sum(
+                geometry_triangle_area(
+                    mesh["vertices"][mesh["triangles"][i]],
+                    mesh["vertices"][mesh["triangles"][i + 1]],
+                    mesh["vertices"][mesh["triangles"][i + 2]],
+                )
+                for mesh in tiles.values()
+                for i in range(0, len(mesh["triangles"]), 3)
+            ),
+        )
+
+    def test_tile_clipping_keeps_height_interpolation_and_rejects_bad_indices(self):
+        vertices = [
+            (25000.0, 0.0, 0.0),
+            (27000.0, 0.0, 2000.0),
+            (27000.0, 1000.0, 2000.0),
+        ]
+        tiles, _ = geometry.split_triangle_mesh_by_tiles(
+            vertices, [0, 1, 2], 256.0, (0.0, 0.0)
+        )
+        east = tiles[(1, 0)]
+        self.assertTrue(any(abs(v[2] - 600.0) < 1e-5 for v in east["vertices"]))
+        with self.assertRaises(ValueError):
+            geometry.split_triangle_mesh_by_tiles(
+                vertices, [0, 1, 5], 256.0, (0.0, 0.0)
+            )
+
+    def test_tile_clipping_rejects_triangles_that_span_an_excessive_grid(self):
+        vertices = [
+            (0.0, 0.0, 0.0),
+            (3000000.0, 0.0, 0.0),
+            (0.0, 3000000.0, 0.0),
+        ]
+        with self.assertRaises(ValueError):
+            geometry.split_triangle_mesh_by_tiles(
+                vertices, [0, 1, 2], 256.0, (0.0, 0.0),
+                max_tiles_per_triangle=4,
+            )
+
 
 
 if __name__ == "__main__":
