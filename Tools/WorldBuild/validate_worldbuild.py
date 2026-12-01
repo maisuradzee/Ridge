@@ -160,6 +160,9 @@ def main() -> int:
         "checks": report["checks"],
         "passed": report["passed"],
         "failed": report["failed"],
+        "failed_checks": [
+            item["id"] for item in report["checks_detail"] if item["status"] == "FAIL"
+        ],
         "ue_build_status": report["ue_build_status"],
         "ue_editor_import_status": report["ue_editor_import_status"],
         "report": str(output),
