@@ -50,6 +50,18 @@ class MeshGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(vertices[4][2], 11200.0)
         self.assertAlmostEqual(vertices[6][2], 11400.0)
 
+    def test_clockwise_polygon_reverses_terrain_samples_with_vertices(self) -> None:
+        vertices, triangles = geometry.extruded_building_mesh(
+            [(0, 0), (0, 10), (10, 10), (10, 0), (0, 0)],
+            [100, 101, 102, 103, 100],
+            10.0,
+            (0, 0),
+        )
+        # The ring is normalized to CCW and its sampled elevations must follow the same vertex order.
+        self.assertAlmostEqual(vertices[0][0], 1000.0)
+        self.assertAlmostEqual(vertices[0][2], 10300.0)
+        self.assertAlmostEqual(vertices[3][2], 10000.0)
+
     def test_park_surface_uses_terrain_samples_and_tile_local_coordinates(self) -> None:
         vertices, triangles = geometry.polygon_surface_mesh(
             [(260, 10), (270, 10), (270, 20), (260, 20)],
