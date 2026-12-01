@@ -13,21 +13,56 @@ Point2 = tuple[float, float]
 Point3 = tuple[float, float, float]
 
 
-def clean_ring(points: Sequence[Sequence[float]]) -> list[Point2]:
+def _clean_ring_with_indices(
+    points: Sequence[Sequence[float]],
+) -> tuple[list[Point2], list[int]]:
+    """Clean a ring and retain source indices for elevation-sample alignment."""
     cleaned: list[Point2] = []
-    for point in points:
+    source_indices: list[int] = []
+    for index, point in enumerate(points):
         if len(point) < 2:
             continue
         p = (float(point[0]), float(point[1]))
-        if not all(math.isfinite(v) for v in p):
+        if not all(math.isfinite(value) for value in p):
             continue
         if not cleaned or math.dist(cleaned[-1], p) > 1e-6:
             cleaned.append(p)
+            source_indices.append(index)
+
     if len(cleaned) > 1 and math.dist(cleaned[0], cleaned[-1]) <= 1e-6:
         cleaned.pop()
+        source_indices.pop()
+
+    # OSM frequently includes intermediate vertices along straight building
+    # edges. Remove only points that lie between their neighbours; retaining
+    # them creates zero-area ears and can make otherwise valid polygons fail.
+    changed = True
+    while changed and len(cleaned) > 3:
+        changed = False
+        for index in range(len(cleaned)):
+            previous = cleaned[(index - 1) % len(cleaned)]
+            current = cleaned[index]
+            following = cleaned[(index + 1) % len(cleaned)]
+            cross = _cross(previous, current, following)
+            scale = max(1.0, math.dist(previous, current) + math.dist(current, following))
+            between = (
+                (current[0] - previous[0]) * (current[0] - following[0])
+                + (current[1] - previous[1]) * (current[1] - following[1])
+            ) <= 1e-12
+            if abs(cross) <= 1e-8 * scale and between:
+                cleaned.pop(index)
+                source_indices.pop(index)
+                changed = True
+                break
+
     if len(cleaned) < 3:
         raise ValueError("A polygon ring needs at least three distinct finite points")
-    return cleaned
+    return cleaned, source_indices
+
+
+def clean_ring(points: Sequence[Sequence[float]]) -> list[Point2]:
+    """Return a finite ring without duplicate or redundant collinear vertices."""
+    return _clean_ring_with_indices(points)[0]
 
 
 def signed_area(points: Sequence[Point2]) -> float:
@@ -127,20 +162,34 @@ def _aligned_polygon_heights(
     elevations_m: Sequence[float | None] | None,
     fallback_m: float,
 ) -> list[float]:
+    source_ring, source_indices = _clean_ring_with_indices(source_points)
     values = list(elevations_m or [])
-    if values and len(values) == len(source_points) and len(source_points) > 1:
-        if math.dist(
-            (float(source_points[0][0]), float(source_points[0][1])),
-            (float(source_points[-1][0]), float(source_points[-1][1])),
-        ) <= 1e-6:
-            values.pop()
-    cleaned_source = clean_ring(source_points)
-    if len(values) == len(normalized_points) and len(cleaned_source) == len(normalized_points):
-        # Ear clipping normalizes every ring to CCW; reverse sampled heights too.
-        if signed_area(cleaned_source) < 0:
-            values.reverse()
-        return _height_samples(normalized_points, values, fallback_m)
-    return [float(fallback_m)] * len(normalized_points)
+    if not values:
+        return [float(fallback_m)] * len(normalized_points)
+
+    # Samples may correspond either to the original input (including a closing
+    # duplicate) or to the already de-duplicated ring. Use source indices when
+    # possible, then key by coordinate so CCW normalization cannot misalign Z.
+    if len(values) == len(source_points):
+        samples = {
+            point: values[index]
+            for point, index in zip(source_ring, source_indices)
+            if index < len(values)
+        }
+    elif len(values) == len(source_ring):
+        samples = dict(zip(source_ring, values))
+    else:
+        return [float(fallback_m)] * len(normalized_points)
+
+    result: list[float] = []
+    for point in normalized_points:
+        value = samples.get(point)
+        try:
+            height = float(value) if value is not None else float(fallback_m)
+        except (TypeError, ValueError):
+            height = float(fallback_m)
+        result.append(height if math.isfinite(height) else float(fallback_m))
+    return result
 
 
 def point_in_polygon(point: Point2, points: Sequence[Sequence[float]]) -> bool:
