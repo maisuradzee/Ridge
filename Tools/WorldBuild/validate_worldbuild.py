@@ -89,8 +89,12 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("mesh_input_validation", "Vertices.Num() < 3" in cpp and
         "Triangles.Num() % 3" in cpp and "Vertices.IsValidIndex(Index)" in cpp,
         "Mesh input and triangle indices are validated")
-    add("mesh_navigation_collision", "SetCanEverAffectNavigation(bCreateCollision)" in cpp and
-        "SetCollisionEnabled" in cpp, "Walkable collision meshes contribute to navigation")
+    add("mesh_navigation_collision",
+        "SetCanEverAffectNavigation(bCreateCollision && bAffectNavigation)" in cpp and
+        "SetCollisionEnabled" in cpp and
+        "SetCanEverAffectNavigation(false)" in cpp and
+        "bool bAffectNavigation" in header,
+        "Collision and NavMesh participation are explicit independent mesh settings")
 
     importer = read(importer_path)
     helper = read(helper_path)
