@@ -548,7 +548,9 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
         counters["single_floor_buildings"] += 1
         return
     if counters["stair_flights"] >= MAX_STAIR_FLIGHTS:
-        counters["stair_budget_skipped"] += floors - 1
+        counters["stair_budget_skipped"] += (floors - 1) * 2
+        counters["buildings_without_stairs"] += 1
+        counters["buildings_with_incomplete_stairs"] += 1
         return
 
     yaw, major_span, minor_span = building_axis(ring, center)
@@ -556,6 +558,7 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
     stair_run = min(4.0, major_span - 1.15)
     if minor_span < 1.55 or stair_run < 2.5:
         counters["stair_core_not_fit"] += 1
+        counters["buildings_without_stairs"] += 1
         return
 
     ux, uy = math.cos(yaw), math.sin(yaw)
@@ -598,7 +601,13 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
         )
         counters["stair_flights"] += 2
         flights_built += 2
-    counters["buildings_with_stairs"] += 1 if flights_built else 0
+    expected_flights = (floors - 1) * 2
+    if flights_built == expected_flights:
+        counters["buildings_with_stairs"] += 1
+    else:
+        counters["buildings_with_incomplete_stairs"] += 1
+    if flights_built == 0:
+        counters["buildings_without_stairs"] += 1
 
 
 def import_buildings(features, buckets, counters):
@@ -1148,10 +1157,10 @@ def main():
         "limitations": [
             "Geometry is based on OpenStreetMap mapping coverage; missing features require data completion.",
             "Building heights, floor counts and road widths are estimates unless explicitly tagged.",
-            "Buildings are exterior massing with window/balcony detail, not yet enterable interiors.",
+            "Building interior floorplates and stair flights are generated as blockout geometry; only buildings counted in buildings_with_floorplates and buildings_with_stairs have complete generated floor/stair coverage. Generated entrances are clearly tagged and are not verified real doors.",
             "Copernicus GLO-30 is broad terrain data; fine road crowns, ramps, stairs and foundations need survey corrections.",
             "Landscape heightmap import is a separate editor step and must use the matching DEM used for GIS elevation samples.",
-            "Dynamic traffic, NPCs, lights, signs, gameplay interiors and server-authoritative simulation remain separate systems."
+            "Interior walls, room layouts, furniture, lifts, fire egress, accessibility verification, and server-authoritative building interaction remain separate systems."
         ],
     }
     spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, result)
