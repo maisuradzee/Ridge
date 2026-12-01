@@ -241,13 +241,13 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
                     if not isinstance(entrance.get("osm_node_id"), int) or entrance.get("osm_node_id", 0) <= 0:
                         fail(f"{prefix} entrance[{entrance_index}] lacks its source OSM node id.")
 
-        if category in {"road", "waterway"}:
+        if isinstance(category, str) and category in {"road", "waterway"}:
             if geometry_type != "LineString":
                 fail(f"{prefix} {category} geometry must be a LineString.")
             width = props.get("width_m")
             if not _finite_number(width) or float(width) <= 0 or float(width) > 100:
                 fail(f"{prefix} {category} width_m must be finite and within (0, 100].")
-        if category in {"rail", "road", "waterway"} and geometry_type != "LineString":
+        if isinstance(category, str) and category in {"rail", "road", "waterway"} and geometry_type != "LineString":
             fail(f"{prefix} {category} must preserve a LineString geometry.")
 
         surface_samples = props.get("surface_elevations_m")
