@@ -35,6 +35,7 @@ from mesh_geometry import (
     signed_area,
     tile_key,
     split_triangle_mesh_by_tiles,
+    split_mesh_into_batches,
 )
 
 MAP_PATH = "/Game/Maps/Saburtalo_Blockout/SB_Blockout_01"
@@ -43,6 +44,8 @@ ENV_TAG = "RIDGE_WORLD_ENV_SABURTALO"
 TILE_SIZE_M = 256.0
 MAX_BUILDINGS = 12000
 MAX_BUILDING_FLOORS = 50000
+MAX_VERTICES_PER_MESH_ACTOR = 120000
+MAX_TRIANGLES_PER_MESH_ACTOR = 100000
 MAX_STAIR_FLIGHTS = 30000
 MAX_ROAD_SEGMENTS = 50000
 MAX_POI = 10000
@@ -1034,6 +1037,29 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_i
     emitted = 0
     total_vertices = 0
     total_triangles = 0
+    collision_batches = 0
+    navigation_batches = 0
+    batches_by_surface = Counter()
+    collision_surfaces = {
+        "building_shell",
+        "building_floors",
+        "building_stairs",
+        "roads",
+        "bridges",
+        "bridge_piers",
+        "sidewalks",
+        "rail",
+        "green",
+    }
+    navigation_surfaces = {
+        "building_shell",
+        "building_floors",
+        "building_stairs",
+        "roads",
+        "bridges",
+        "sidewalks",
+        "green",
+    }
     for key in sorted(buckets.keys()):
         tx, ty, kind = key
         bucket = buckets[key]
@@ -1052,47 +1078,72 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_i
                 "WorldBuild emitted geometry outside its World Partition tile bounds: "
                 + str(key)
             )
-        actor = actor_api.spawn_actor_from_class(
-            mesh_class,
-            unreal.Vector(origin[0] * 100.0, origin[1] * 100.0, 0.0),
-            unreal.Rotator(0.0, 0.0, 0.0),
+
+        mesh_batches = split_mesh_into_batches(
+            vertices,
+            triangles,
+            MAX_VERTICES_PER_MESH_ACTOR,
+            MAX_TRIANGLES_PER_MESH_ACTOR,
         )
-        if actor is None:
-            raise RuntimeError("Could not spawn procedural world chunk " + str(key))
-        actor.set_actor_label("RIDGE_" + kind.upper() + "_X" + str(tx) + "_Y" + str(ty), mark_dirty=True)
-        actor.set_editor_property("tags", [
-            unreal.Name(RUN_TAG),
-            unreal.Name("RIDGE_BUILD_ID:" + str(build_id)),
-            unreal.Name("RIDGE_SURFACE:" + kind.upper()),
-            unreal.Name("RIDGE_TILE:" + str(tx) + ":" + str(ty)),
-        ])
-        try:
-            actor.set_editor_property("is_spatially_loaded", True)
-        except Exception:
-            pass
-        actor.set_world_material(materials.get(kind))
-        vertices_ue = [unreal.Vector(float(v[0]), float(v[1]), float(v[2])) for v in vertices]
-        collision = kind in {
-            "building_shell",
-            "building_floors",
-            "building_stairs",
-            "roads",
-            "bridges",
-            "bridge_piers",
-            "sidewalks",
-            "rail",
-            "green",
-        }
-        success = actor.build_world_mesh(vertices_ue, [int(i) for i in triangles], collision)
-        if not success:
-            actor_api.destroy_actor(actor)
-            raise RuntimeError("Procedural mesh build failed for chunk " + str(key))
-        emitted += 1
-        total_vertices += len(vertices)
-        total_triangles += len(triangles) // 3
+        collision = kind in collision_surfaces
+        affects_navigation = collision and kind in navigation_surfaces
+        for part_index, (batch_vertices, batch_triangles) in enumerate(mesh_batches):
+            actor = actor_api.spawn_actor_from_class(
+                mesh_class,
+                unreal.Vector(origin[0] * 100.0, origin[1] * 100.0, 0.0),
+                unreal.Rotator(0.0, 0.0, 0.0),
+            )
+            if actor is None:
+                raise RuntimeError("Could not spawn procedural world chunk " + str(key))
+            suffix = "_P" + str(part_index + 1).zfill(3)
+            actor.set_actor_label(
+                "RIDGE_" + kind.upper() + "_X" + str(tx) + "_Y" + str(ty) + suffix,
+                mark_dirty=True,
+            )
+            actor.set_editor_property("tags", [
+                unreal.Name(RUN_TAG),
+                unreal.Name("RIDGE_BUILD_ID:" + str(build_id)),
+                unreal.Name("RIDGE_SURFACE:" + kind.upper()),
+                unreal.Name("RIDGE_TILE:" + str(tx) + ":" + str(ty)),
+                unreal.Name("RIDGE_MESH_BATCH:" + str(part_index + 1)),
+            ])
+            try:
+                actor.set_editor_property("is_spatially_loaded", True)
+            except Exception:
+                pass
+            actor.set_world_material(materials.get(kind))
+            vertices_ue = [
+                unreal.Vector(float(v[0]), float(v[1]), float(v[2]))
+                for v in batch_vertices
+            ]
+            success = actor.build_world_mesh(
+                vertices_ue,
+                [int(i) for i in batch_triangles],
+                collision,
+                affects_navigation,
+            )
+            if not success:
+                actor_api.destroy_actor(actor)
+                raise RuntimeError("Procedural mesh build failed for chunk " + str(key) + suffix)
+            emitted += 1
+            batches_by_surface[kind] += 1
+            collision_batches += 1 if collision else 0
+            navigation_batches += 1 if affects_navigation else 0
+            total_vertices += len(batch_vertices)
+            total_triangles += len(batch_triangles) // 3
+
     report["mesh_chunk_count"] = emitted
+    report["mesh_actor_batch_count"] = emitted
     report["mesh_vertex_count"] = total_vertices
     report["mesh_triangle_count"] = total_triangles
+    report["mesh_batches_by_surface"] = dict(batches_by_surface)
+    report["collision_batch_count"] = collision_batches
+    report["navigation_batch_count"] = navigation_batches
+    report["mesh_batch_limits"] = {
+        "max_vertices_per_actor": MAX_VERTICES_PER_MESH_ACTOR,
+        "max_triangles_per_actor": MAX_TRIANGLES_PER_MESH_ACTOR,
+    }
+
 
 
 def ensure_environment(actor_api, actor_class_name, label, location, rotation=None):
