@@ -21,6 +21,10 @@
     {
       "Name": "AESGCMHandlerComponent",
       "Enabled": true
+    },
+    {
+      "Name": "PythonScriptPlugin",
+      "Enabled": true
     }
   ]
 }
