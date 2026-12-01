@@ -41,16 +41,16 @@ For terrain, obtain a Copernicus DEM GLO-30 GeoTIFF covering the manifest extent
 py Tools\WorldBuild\build_saburtalo_heightmap.py --dem "D:\GIS\Copernicus\saburtalo_dem.tif" --surface-model-kind DSM
 ~~~
 
-The report gives the height range, landscape XY scale, actor Z and Z scale. Copernicus GLO-30 has roughly 30 m source spacing and is a DSM, so it includes above-ground structures and vegetation. A 2017 × 2017 output is a resampled import grid, not a 1 m terrain survey. The generated report includes the required adapted-data source notice and downstream-user disclaimer. For a verified DTM, set --surface-model-kind DTM. In UE Landscape Import, use the generated 2017 × 2017 16-bit PNG and apply the reported transform values. A 30 m source DEM remains 30 m source information even when resampled for Landscape import.
+The report gives the height range, landscape XY scale, actor Z and Z scale. The importer uses OSM building massing as a proxy and must not infer legal building height or interior floor access from that proxy. Copernicus GLO-30 has roughly 30 m source spacing and is a DSM, so it includes above-ground structures and vegetation. A 2017 × 2017 output is a resampled import grid, not a 1 m terrain survey. The generated report includes the required adapted-data source notice and downstream-user disclaimer. For a verified DTM, set --surface-model-kind DTM. In UE Landscape Import, use the generated 2017 × 2017 16-bit PNG and apply the reported transform values. A 30 m source DEM remains 30 m source information even when resampled for Landscape import.
 
 ## Unreal Editor import
 
 1. Open RIDGE.uproject in Unreal Engine 5.8. PythonScriptPlugin is enabled in the project descriptor; restart the editor if prompted.
 2. Run Content/Python/ridge_import_saburtalo.py from **Tools → Execute Python Script**.
-3. The importer creates/loads /Game/Maps/Saburtalo_Blockout/SB_Blockout_01 as a World Partition map, imports roads, building massing, green-space proxies and POI markers, then saves the level.
+3. After the C++ Game and Editor targets compile and the `RidgeWorldMeshActor` class is available, the importer creates/loads /Game/Maps/Saburtalo_Blockout/SB_Blockout_01 as a World Partition map. It builds 256 m tile-local procedural mesh chunks for building footprints/extrusions, façade windows and selected balconies, terrain-draped roads, sidewalks, rail, green/water polygons, trees and POI anchors. It creates starter surface materials, a basic sky/sun/fog setup and a PlayerStart if none exists, then saves the level.
 4. Inspect the generated QA report at RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json.
 
-The first pass is an editable greybox made from engine primitive meshes. It is deliberately conservative and replaceable. It is not a final art pass, not a NavMesh bake, and not proof of a successful UE 5.8 compile/runtime session. Terrain import is a separate explicit Landscape operation because the heightmap must be aligned and scaled in the editor.
+The first pass is an editable procedural-mesh greybox with generated base materials and selected street/façade detail. It is not the final art pass: bespoke Georgian façades, materials/textures, interior rooms, stairwells, lifts, doors, accessible floors, traffic, NPCs, detailed road markings, intersections and authored landmarks still require dedicated passes. Terrain Landscape import remains a separate explicit Editor operation; use the exact report transform and the same raster used for GIS sampling. No successful UE 5.8 C++/UHT build, Editor import, NavMesh bake or runtime session is claimed until performed on the target Windows workstation.
 
 ## Art direction and player experience
 
@@ -67,7 +67,7 @@ For the 500-player target, do not replicate static street/building geometry per 
 
 - GIS fetch and projection can be validated locally with the generated report.
 - A real Copernicus DEM/DTM GeoTIFF has not been included in Git; it must be supplied to both GIS elevation sampling and the terrain step. Copernicus GLO-30 is DSM; for accurate ground placement, supply a bare-earth DTM and declare DTM explicitly.
-- UE Editor execution, Landscape import, materials, NavMesh, collision, lighting, two-client PIE and Dedicated Server have not been run by this pipeline session.
+- The procedural importer and C++ actor have passed syntax/static checks only. UE 5.8 UBT/UHT compilation, Editor execution, Landscape import, materials, NavMesh, collision, lighting, two-client PIE and Dedicated Server have not been run by this pipeline session.
 - Before calling the map playable: run UE 5.8 Game + Editor + Server build, inspect terrain alignment, build NavMesh, test vehicle/pedestrian routes, verify accessible floors, then perform two-client PIE and streaming/performance profiling.
 
 ## Attribution
