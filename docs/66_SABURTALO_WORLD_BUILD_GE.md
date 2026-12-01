@@ -97,7 +97,7 @@ After running the importer and saving the map, run the two-stage commandlet from
 .\Tools\WorldBuild\Build-SaburtaloHLODs.ps1 -EngineRoot "C:\Program Files\Epic Games\UE_5.8"
 ~~~
 
-The script first runs -SetupHLODs, then -BuildHLODs, stores separate logs in Saved\Logs\RIDGE_HLOD, and stops on any non-zero exit code. Do not run it until the importer has created the HLOD Layer asset and the world map has been saved.
+The RIDGE project descriptor explicitly enables the WorldPartitionHLODUtilities plugin for the Editor target only; it is not added as a runtime Game/Server dependency. The script verifies Unreal Engine 5.8 from Engine/Build/Build.version and checks that both the saved SB_Blockout_01.umap and HLOD Layer asset exist before launching. It first runs -SetupHLODs, then -BuildHLODs, stores separate logs in Saved/Logs/RIDGE_HLOD, and stops on any non-zero exit code. Do not run it until the importer has created the HLOD Layer asset and the world map has been saved.
 
 HLOD readiness is split into separate gates:
 1. Source assignment — the importer sets the actor/component flags and HLOD Layer asset reference.
