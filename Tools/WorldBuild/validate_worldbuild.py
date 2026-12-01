@@ -130,6 +130,13 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("runtime_mesh_actor_used", "/Script/RIDGE.RidgeWorldMeshActor" in importer and
         "build_world_mesh(" in importer,
         "Editor importer creates procedural runtime mesh actors")
+
+    add("strict_tile_geometry_partition",
+        "def partition_buckets_to_world_tiles" in importer and
+        "split_triangle_mesh_by_tiles" in importer and
+        "all_meshes_clipped_to_tile_bounds" in importer and
+        "geometry outside its World Partition tile bounds" in importer,
+        "All generated triangles are clipped into their real 256 m cells and checked before actor spawn")
     stage_index = importer.find("staged_save = unreal.EditorLoadingAndSavingUtils.save_current_level()")
     cleanup_index = importer.find("clear_previous_import(actor_api, build_id)")
     final_save_index = importer.find("saved = unreal.EditorLoadingAndSavingUtils.save_current_level()", cleanup_index)
