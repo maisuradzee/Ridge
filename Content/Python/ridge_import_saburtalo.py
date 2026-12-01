@@ -1095,6 +1095,20 @@ def build_environment(actor_api):
 
 def place_player_start(actor_api, features, build_id):
     # Keep the previously committed generated start until the new map generation is saved.
+    def preserve_previous_generated_start():
+        for previous_start in actor_api.get_all_level_actors():
+            tags = actor_tags(previous_start)
+            if (
+                isinstance(previous_start, unreal.PlayerStart)
+                and "RIDGE_SABURTALO_START" in tags
+                and RUN_TAG in tags
+            ):
+                if "RIDGE_BUILD_ID:" + str(build_id) not in tags:
+                    tags.append("RIDGE_BUILD_ID:" + str(build_id))
+                    previous_start.set_editor_property("tags", [unreal.Name(tag) for tag in tags])
+                return True
+        return False
+
     has_user_start = any(
         isinstance(actor, unreal.PlayerStart) and "RIDGE_SABURTALO_START" not in actor_tags(actor)
         for actor in actor_api.get_all_level_actors()
@@ -1118,6 +1132,8 @@ def place_player_start(actor_api, features, build_id):
                 z = heights[index] if index < len(heights) and isinstance(heights[index], (int, float)) else surface_z(props)
                 best = (x, y, float(z))
     if best is None:
+        if preserve_previous_generated_start():
+            return "previous_generated_start_preserved_no_road_candidate"
         return "no_road_spawn_candidate"
     actor = actor_api.spawn_actor_from_class(
         unreal.PlayerStart,
@@ -1125,6 +1141,8 @@ def place_player_start(actor_api, features, build_id):
         unreal.Rotator(0.0, 0.0, 0.0),
     )
     if actor is None:
+        if preserve_previous_generated_start():
+            return "previous_generated_start_preserved_spawn_failed"
         return "spawn_failed"
     actor.set_actor_label("RIDGE_SABURTALO_START", mark_dirty=True)
     actor.set_editor_property("tags", [
