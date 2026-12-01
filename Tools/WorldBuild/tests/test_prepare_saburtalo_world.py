@@ -76,6 +76,35 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
             "poi",
         )
 
+    def test_entrance_nodes_attach_to_nearby_building_footprints(self) -> None:
+        features = [
+            {
+                "properties": {
+                    "category": "building",
+                    "osm_id": 100,
+                    "center_local_m": [5.0, 5.0],
+                    "local_geometry": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]],
+                }
+            },
+            {
+                "properties": {
+                    "category": "poi",
+                    "poi_kind": "entrance",
+                    "osm_id": 200,
+                    "local_geometry": [5.0, 0.0],
+                }
+            },
+        ]
+        summary = worldbuild.attach_entrance_nodes(features)
+        self.assertEqual(summary["mapped_entrance_nodes"], 1)
+        self.assertEqual(summary["entrance_nodes_attached_to_buildings"], 1)
+        entrance = features[0]["properties"]["entrances_local_m"][0]
+        self.assertEqual(entrance["osm_node_id"], 200)
+        self.assertEqual(entrance["source"], "OpenStreetMap_entrance_node")
+
+    def test_classifier_keeps_mapped_entrance_nodes_as_pois(self) -> None:
+        self.assertEqual(worldbuild.classify({"entrance": "main"}, True, False), "poi")
+
     def test_closed_amenity_way_has_a_polygon_and_center_anchor(self) -> None:
         element = {
             "type": "way",
