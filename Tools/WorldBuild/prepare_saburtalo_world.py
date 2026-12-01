@@ -69,7 +69,9 @@ def parse_measure(value: Any) -> float | None:
 
 
 def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None:
-    # Stations and public-facing facilities should be POIs, not ignored rail geometry.
+    # Preserve a building footprint first; public use is retained as an additional POI facet.
+    if tags.get("building") and is_closed:
+        return "building"
     if (
         tags.get("railway") in {"station", "halt", "tram_stop", "subway_entrance"}
         or tags.get("amenity") in POI_AMENITIES
@@ -77,8 +79,6 @@ def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None
         or tags.get("public_transport")
     ):
         return "poi"
-    if tags.get("building") and is_closed:
-        return "building"
     if tags.get("highway"):
         return "road"
     if tags.get("waterway") or tags.get("natural") == "water":
@@ -313,6 +313,13 @@ def build_feature(
         props["height_source"] = source
         props["levels"] = levels
         props["entrance_tags_present"] = any(k.startswith("entrance") for k in tags)
+        if (
+            tags.get("amenity") in POI_AMENITIES
+            or tags.get("shop")
+            or tags.get("public_transport")
+        ):
+            props["poi_kind"] = tags.get("amenity") or tags.get("shop") or tags.get("public_transport")
+            props["poi_name"] = tags.get("name") or tags.get("name:ka") or tags.get("ref")
     elif category == "poi":
         props["poi_kind"] = tags.get("amenity") or tags.get("shop") or tags.get("railway") or tags.get("public_transport") or "point_of_interest"
         props["poi_name"] = tags.get("name") or tags.get("name:ka") or tags.get("ref")
