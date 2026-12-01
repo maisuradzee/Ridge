@@ -62,6 +62,24 @@ class MeshGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(vertices[0][2], 10300.0)
         self.assertAlmostEqual(vertices[3][2], 10000.0)
 
+    def test_oriented_stair_rectangle_must_fit_inside_concave_footprint(self) -> None:
+        ring = [(0, 0), (4, 0), (4, 1), (1, 1), (1, 4), (0, 4)]
+        self.assertTrue(
+            geometry.oriented_rectangle_fits(ring, (2.0, 0.5), 1.0, 0.6, 0.0)
+        )
+        self.assertFalse(
+            geometry.oriented_rectangle_fits(ring, (2.5, 2.5), 1.0, 0.6, 0.0)
+        )
+
+    def test_oriented_rectangle_rejects_a_corner_outside_footprint(self) -> None:
+        ring = [(0, 0), (4, 0), (4, 4), (0, 4)]
+        self.assertTrue(
+            geometry.oriented_rectangle_fits(ring, (2.0, 2.0), 2.0, 1.0, 45.0)
+        )
+        self.assertFalse(
+            geometry.oriented_rectangle_fits(ring, (0.4, 0.4), 1.5, 1.5, 45.0)
+        )
+
     def test_polygon_anchor_is_area_centroid_for_convex_footprint(self) -> None:
         anchor = geometry.polygon_anchor([(0, 0), (10, 0), (10, 8), (0, 8)])
         self.assertAlmostEqual(anchor[0], 5.0)
