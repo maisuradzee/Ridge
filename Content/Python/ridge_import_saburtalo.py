@@ -573,13 +573,13 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
             8, math.degrees(yaw), origin,
         )
         add_mesh(buckets, "building_stairs", first_center[0], first_center[1],
-                 first_vertices, first_triangles)
+                 first_vertices, first_triangles, tile_origin=origin)
         second_vertices, second_triangles = staircase_mesh(
             second_center, floor_base + floor_height * 0.5, floor_height * 0.5,
             stair_run, stair_width, 8, math.degrees(yaw) + 180.0, origin,
         )
         add_mesh(buckets, "building_stairs", second_center[0], second_center[1],
-                 second_vertices, second_triangles)
+                 second_vertices, second_triangles, tile_origin=origin)
         landing_x = center[0] + ux * (stair_run * 0.5)
         landing_y = center[1] + uy * (stair_run * 0.5)
         add_horizontal_rect(
@@ -976,7 +976,15 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report):
         actor.set_world_material(materials.get(kind))
         vertices_ue = [unreal.Vector(float(v[0]), float(v[1]), float(v[2])) for v in vertices]
         collision = kind in {
-            "building_shell", "building_floors", "building_stairs", "roads", "bridges", "bridge_piers", "sidewalks", "rail", "green"
+            "building_shell",
+            "building_floors",
+            "building_stairs",
+            "roads",
+            "bridges",
+            "bridge_piers",
+            "sidewalks",
+            "rail",
+            "green",
         }
         success = actor.build_world_mesh(vertices_ue, [int(i) for i in triangles], collision)
         if not success:
