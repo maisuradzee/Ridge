@@ -30,10 +30,10 @@ From the repository root on a workstation with Python 3.11+:
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 py -m pip install -r Tools\WorldBuild\requirements.txt
-py Tools\WorldBuild\prepare_saburtalo_world.py
+py Tools\WorldBuild\prepare_saburtalo_world.py --dem "D:\GIS\Copernicus\saburtalo_dem.tif"
 ~~~
 
-The first command downloads only the bounded vector features needed for the initial slice and stores a raw cache. Subsequent runs reuse the cache unless --refresh is passed. The processed GeoJSON contains original WGS84 geometry plus local metre coordinates relative to the manifest origin.
+The first command downloads only the bounded vector features needed for the initial slice and stores a raw cache. Subsequent runs reuse the cache unless --refresh is passed. The processed GeoJSON contains original WGS84 geometry plus local metre coordinates relative to the manifest origin. When --dem is supplied, the pipeline samples ground elevation at each feature vertex and stores the elevation profile for buildings, roads, parks and POIs. The same DEM must be used for heightmap preparation so the world geometry aligns with the Landscape. Without --dem, the importer uses a flat zero-height placeholder; do not treat it as terrain-aligned.
 
 For terrain, obtain a Copernicus DEM GLO-30 GeoTIFF covering the manifest extent, then run:
 
@@ -41,11 +41,11 @@ For terrain, obtain a Copernicus DEM GLO-30 GeoTIFF covering the manifest extent
 py Tools\WorldBuild\build_saburtalo_heightmap.py --dem "D:\GIS\Copernicus\saburtalo_dem.tif"
 ~~~
 
-The report gives the height range, landscape XY scale, actor Z and Z scale. In UE Landscape Import, use the generated 2017 × 2017 16-bit PNG and apply the reported transform values. A 30 m source DEM remains 30 m source information even when resampled for Landscape import.
+The report gives the height range, landscape XY scale, actor Z and Z scale. Copernicus GLO-30 has roughly 30 m source spacing; a 2017 × 2017 output is a resampled import grid, not a 1 m terrain survey. The exact source notice is embedded in the heightmap report. In UE Landscape Import, use the generated 2017 × 2017 16-bit PNG and apply the reported transform values. A 30 m source DEM remains 30 m source information even when resampled for Landscape import.
 
 ## Unreal Editor import
 
-1. Open RIDGE.uproject in Unreal Engine 5.8. The project enables the Python Editor Script Plugin for the editor-only pipeline; restart the editor after enabling it if prompted.
+1. Open RIDGE.uproject in Unreal Engine 5.8. PythonScriptPlugin is enabled in the project descriptor; restart the editor if prompted.
 2. Run Content/Python/ridge_import_saburtalo.py from **Tools → Execute Python Script**.
 3. The importer creates/loads /Game/Maps/Saburtalo_Blockout/SB_Blockout_01 as a World Partition map, imports roads, building massing, green-space proxies and POI markers, then saves the level.
 4. Inspect the generated QA report at RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json.
@@ -66,7 +66,7 @@ For the 500-player target, do not replicate static street/building geometry per 
 ## Current limits and acceptance gates
 
 - GIS fetch and projection can be validated locally with the generated report.
-- A real Copernicus DEM file has not been included in Git; it must be supplied to the terrain step.
+- A real Copernicus DEM file has not been included in Git; it must be supplied to both GIS elevation sampling and the terrain step.
 - UE Editor execution, Landscape import, materials, NavMesh, collision, lighting, two-client PIE and Dedicated Server have not been run by this pipeline session.
 - Before calling the map playable: run UE 5.8 Game + Editor + Server build, inspect terrain alignment, build NavMesh, test vehicle/pedestrian routes, verify accessible floors, then perform two-client PIE and streaming/performance profiling.
 
@@ -74,4 +74,4 @@ For the 500-player target, do not replicate static street/building geometry per 
 
 Vector base data: © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0 — https://www.openstreetmap.org/copyright.
 
-Terrain data: Copernicus DEM GLO-30. When distributing adapted Copernicus DEM data, include the exact source notice required by the Copernicus Data Space Ecosystem terms. See the project source/credits section before release.
+Terrain data: Copernicus DEM GLO-30. Include the source notice stored in the generated heightmap report when distributing adapted terrain data; review the Copernicus Data Space Ecosystem terms before release.
