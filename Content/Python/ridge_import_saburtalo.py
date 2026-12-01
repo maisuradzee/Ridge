@@ -62,6 +62,9 @@ MATERIAL_SPECS = {
     "trees": ("M_Ridge_Foliage", (0.075, 0.16, 0.065), 0.96),
     "streetlights": ("M_Ridge_StreetFurniture", (0.16, 0.17, 0.17), 0.48),
     "bridge_railings": ("M_Ridge_BridgeMetal", (0.25, 0.27, 0.28), 0.42),
+    "bus_shelter": ("M_Ridge_BusShelter", (0.28, 0.32, 0.33), 0.38),
+    "bus_shelter_glass": ("M_Ridge_BusShelterGlass", (0.12, 0.25, 0.30), 0.17),
+    "bus_bench": ("M_Ridge_BusBench", (0.28, 0.24, 0.18), 0.78),
     "poi": ("M_Ridge_POI", (0.75, 0.35, 0.08), 0.55),
 }
 
