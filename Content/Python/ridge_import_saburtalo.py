@@ -174,6 +174,91 @@ def add_mesh(buckets, kind, x_m, y_m, vertices, triangles, tile_origin=None):
     merge_mesh(bucket["vertices"], bucket["triangles"], vertices, triangles)
 
 
+def add_horizontal_rect(buckets, kind, x_m, y_m, z_m, width_m, length_m, yaw_degrees=0.0):
+    tile = (
+        math.floor(x_m / TILE_SIZE_M) * TILE_SIZE_M,
+        math.floor(y_m / TILE_SIZE_M) * TILE_SIZE_M,
+    )
+    angle = math.radians(yaw_degrees)
+    cs, sn = math.cos(angle), math.sin(angle)
+    corners = [
+        (-length_m * 0.5, -width_m * 0.5),
+        (length_m * 0.5, -width_m * 0.5),
+        (length_m * 0.5, width_m * 0.5),
+        (-length_m * 0.5, width_m * 0.5),
+    ]
+    vertices = []
+    for lx, ly in corners:
+        x = x_m + lx * cs - ly * sn
+        y = y_m + lx * sn + ly * cs
+        vertices.append(((x - tile[0]) * 100.0, (y - tile[1]) * 100.0, z_m * 100.0))
+    add_mesh(buckets, kind, x_m, y_m, vertices, [0, 1, 2, 0, 2, 3])
+
+
+def add_ellipsoid(buckets, kind, x_m, y_m, z_m, radius_x_m, radius_y_m, radius_z_m):
+    tile = (
+        math.floor(x_m / TILE_SIZE_M) * TILE_SIZE_M,
+        math.floor(y_m / TILE_SIZE_M) * TILE_SIZE_M,
+    )
+    rings, segments = 5, 10
+    vertices = []
+    for ring_index in range(1, rings):
+        phi = math.pi * ring_index / rings
+        for segment in range(segments):
+            theta = 2.0 * math.pi * segment / segments
+            x = x_m + radius_x_m * math.sin(phi) * math.cos(theta)
+            y = y_m + radius_y_m * math.sin(phi) * math.sin(theta)
+            z = z_m + radius_z_m * math.cos(phi)
+            vertices.append(((x - tile[0]) * 100.0, (y - tile[1]) * 100.0, z * 100.0))
+    top_index = len(vertices)
+    vertices.append(((x_m - tile[0]) * 100.0, (y_m - tile[1]) * 100.0, (z_m + radius_z_m) * 100.0))
+    bottom_index = len(vertices)
+    vertices.append(((x_m - tile[0]) * 100.0, (y_m - tile[1]) * 100.0, (z_m - radius_z_m) * 100.0))
+    triangles = []
+    for segment in range(segments):
+        nxt = (segment + 1) % segments
+        triangles.extend((top_index, nxt, segment))
+        last_ring = (rings - 2) * segments
+        triangles.extend((bottom_index, last_ring + segment, last_ring + nxt))
+    for ring_index in range(rings - 2):
+        first = ring_index * segments
+        second = (ring_index + 1) * segments
+        for segment in range(segments):
+            nxt = (segment + 1) % segments
+            a, b, d, e = first + segment, first + nxt, second + nxt, second + segment
+            triangles.extend((a, b, d, a, d, e))
+    add_mesh(buckets, kind, x_m, y_m, vertices, triangles)
+
+
+def add_bus_shelter(buckets, x_m, y_m, z_m, yaw_degrees=0.0):
+    angle = math.radians(yaw_degrees)
+    cs, sn = math.cos(angle), math.sin(angle)
+    def offset(local_x, local_y):
+        return x_m + local_x * cs - local_y * sn, y_m + local_x * sn + local_y * cs
+
+    # Four slim posts, a canopy, a rear wind screen and a compact bench.
+    for lx in (-1.45, 1.45):
+        for ly in (-0.72, 0.72):
+            px, py = offset(lx, ly)
+            add_vertical_cylinder(buckets, "bus_shelter", px, py, z_m, 0.055, 2.45, sides=8)
+    add_horizontal_rect(buckets, "bus_shelter", x_m, y_m, z_m + 2.48, 1.65, 3.25, yaw_degrees)
+    bx, by = offset(0.0, 0.68)
+    add_horizontal_rect(buckets, "bus_bench", bx, by, z_m + 0.48, 0.38, 1.75, yaw_degrees)
+    for lx in (-0.68, 0.68):
+        px, py = offset(lx, 0.68)
+        add_vertical_cylinder(buckets, "bus_shelter", px, py, z_m, 0.035, 0.46, sides=6)
+    # Back panel, glazed but kept as a visual-only, non-colliding surface.
+    left, right = offset(-1.38, 0.70), offset(1.38, 0.70)
+    origin = (
+        math.floor(x_m / TILE_SIZE_M) * TILE_SIZE_M,
+        math.floor(y_m / TILE_SIZE_M) * TILE_SIZE_M,
+    )
+    add_vertical_barrier(
+        buckets, "bus_shelter_glass", left, right,
+        z_m + 0.45, z_m + 0.45, 0.0, 1.65, origin
+    )
+
+
 def add_vertical_cylinder(buckets, kind, x_m, y_m, z_m, radius_m, height_m, sides=8):
     tile = (math.floor(x_m / TILE_SIZE_M) * TILE_SIZE_M, math.floor(y_m / TILE_SIZE_M) * TILE_SIZE_M)
     vertices = []
@@ -585,8 +670,8 @@ def import_trees_poi(features, buckets, counters):
             if not isinstance(point, list) or len(point) < 2 or not isinstance(point[0], (int, float)):
                 continue
             x, y, z = float(point[0]), float(point[1]), surface_z(props)
-            add_vertical_cylinder(buckets, "trees", x, y, z, 0.16, 2.2)
-            add_cone(buckets, "trees", x, y, z + 2.0, 1.45, 2.7)
+            add_vertical_cylinder(buckets, "trees", x, y, z, 0.16, 2.25)
+            add_ellipsoid(buckets, "trees", x, y, z + 3.15, 1.7, 1.55, 1.75)
             counters["tree_proxies"] += 1
             if counters["tree_proxies"] >= MAX_TREES:
                 continue
@@ -602,6 +687,15 @@ def import_trees_poi(features, buckets, counters):
                 if kind == "building" and isinstance(props.get("base_elevation_m"), (int, float))
                 else surface_z(props)
             )
+            tags = props.get("tags") or {}
+            is_bus_stop = (
+                props.get("poi_kind") in {"bus_stop", "platform"}
+                or tags.get("highway") == "bus_stop"
+                or tags.get("public_transport") == "platform"
+            )
+            if is_bus_stop and counters["bus_shelters"] < 1500 and tags.get("shelter", "yes") != "no":
+                add_bus_shelter(buckets, x, y, z, float(tags.get("direction", 0) or 0))
+                counters["bus_shelters"] += 1
             # Low-profile location anchor; final map labels and POI interaction are separate gameplay systems.
             add_vertical_cylinder(buckets, "poi", x, y, z + 0.05, 0.28, 1.8)
             counters["poi_anchors"] += 1
