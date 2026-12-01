@@ -162,6 +162,45 @@ class MeshGeometryTests(unittest.TestCase):
         self.assertEqual(len(vertices), 4)
         self.assertEqual(triangles, [0, 0, 0, 1, 2, 3])
 
+    def test_collinear_vertices_are_removed_before_ear_clipping(self) -> None:
+        ring, triangles = geometry.triangulate_ring([
+            (0, 0), (5, 0), (10, 0), (10, 10), (0, 10), (0, 0)
+        ])
+        self.assertEqual(len(ring), 4)
+        self.assertEqual(len(triangles), 6)
+        self.assertAlmostEqual(abs(geometry.signed_area(ring)), 100.0)
+
+    def test_collinear_vertex_removal_keeps_elevation_samples_aligned(self) -> None:
+        points = [
+            (0, 0), (5, 0), (10, 0), (10, 10), (0, 10), (0, 0)
+        ]
+        vertices, triangles = geometry.polygon_surface_mesh(
+            points,
+            [100.0, 999.0, 101.0, 102.0, 103.0, 100.0],
+            (0, 0),
+        )
+        self.assertEqual(len(vertices), 4)
+        self.assertEqual(len(triangles), 6)
+        self.assertEqual(
+            [round(vertex[2], 5) for vertex in vertices],
+            [10000.0, 10100.0, 10200.0, 10300.0],
+        )
+
+    def test_clockwise_collinear_ring_keeps_correct_height_vertex_mapping(self) -> None:
+        points = [
+            (0, 0), (0, 10), (10, 10), (10, 0), (5, 0), (0, 0)
+        ]
+        vertices, _ = geometry.polygon_surface_mesh(
+            points,
+            [100.0, 103.0, 102.0, 101.0, 999.0, 100.0],
+            (0, 0),
+        )
+        by_xy = {(round(v[0] / 100.0, 3), round(v[1] / 100.0, 3)): v[2] for v in vertices}
+        self.assertEqual(by_xy[(0.0, 0.0)], 10000.0)
+        self.assertEqual(by_xy[(10.0, 0.0)], 10100.0)
+        self.assertEqual(by_xy[(10.0, 10.0)], 10200.0)
+        self.assertEqual(by_xy[(0.0, 10.0)], 10300.0)
+
     def test_invalid_self_intersecting_ring_fails_closed(self) -> None:
         with self.assertRaises(ValueError):
             geometry.triangulate_ring([(0, 0), (2, 2), (0, 2), (2, 0)])
