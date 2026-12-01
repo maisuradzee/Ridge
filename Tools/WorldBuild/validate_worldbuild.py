@@ -122,6 +122,10 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("waterway_mesh_import", '"green", "water", "waterway"' in importer and
         'counters["waterway_segments"]' in importer and "road_strip_mesh" in importer,
         "Rivers and streams are imported as terrain-following water surfaces")
+    add("bridge_geometry_import", '"bridges": (' in importer and
+        'def add_vertical_barrier' in importer and
+        'counters["bridge_piers"]' in importer and 'road_tunnels_not_drawn_at_surface' in importer,
+        "Bridge decks, railings, supports and below-ground tunnel suppression are wired")
     add("street_lights_spaced", "next_lamp_m += 40.0" in importer and
         "lamp_offset = width * 0.5" in importer,
         "Street furniture is spaced along road distance and offset from the roadway")
