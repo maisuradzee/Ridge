@@ -564,6 +564,213 @@ def tile_key(x_m: float, y_m: float, tile_size_m: float = 256.0) -> tuple[int, i
     return math.floor(x_m / tile_size_m), math.floor(y_m / tile_size_m)
 
 
+
+def _clip_triangle_polygon_to_tile(
+    polygon: Sequence[Point3],
+    left: float,
+    bottom: float,
+    right: float,
+    top: float,
+    epsilon: float = 1e-9,
+) -> list[Point3]:
+    """Clip a triangle polygon in XY while linearly interpolating its Z values."""
+    result = list(polygon)
+    planes = (
+        (0, left, True),
+        (0, right, False),
+        (1, bottom, True),
+        (1, top, False),
+    )
+    for axis, boundary, keep_greater in planes:
+        if not result:
+            break
+        clipped: list[Point3] = []
+        previous = result[-1]
+        previous_inside = (
+            previous[axis] >= boundary - epsilon
+            if keep_greater
+            else previous[axis] <= boundary + epsilon
+        )
+        for current in result:
+            current_inside = (
+                current[axis] >= boundary - epsilon
+                if keep_greater
+                else current[axis] <= boundary + epsilon
+            )
+            if current_inside != previous_inside:
+                delta = current[axis] - previous[axis]
+                if abs(delta) > 1e-15:
+                    t = (boundary - previous[axis]) / delta
+                    clipped.append((
+                        previous[0] + (current[0] - previous[0]) * t,
+                        previous[1] + (current[1] - previous[1]) * t,
+                        previous[2] + (current[2] - previous[2]) * t,
+                    ))
+            if current_inside:
+                clipped.append(current)
+            previous = current
+            previous_inside = current_inside
+
+        result = []
+        for point in clipped:
+            if not result or math.dist(result[-1], point) > 1e-8:
+                result.append(point)
+        if len(result) > 1 and math.dist(result[0], result[-1]) <= 1e-8:
+            result.pop()
+    return result
+
+
+def _max_intersected_tile(value: float, minimum: float, tile_size_m: float) -> int:
+    """Avoid creating a duplicate zero-width neighbor when a bbox ends on a grid line."""
+    scaled = value / tile_size_m
+    nearest = round(scaled)
+    if value > minimum + 1e-9 and abs(scaled - nearest) <= 1e-10:
+        return int(nearest) - 1
+    return math.floor(scaled)
+
+
+def _triangle_area_3d_m2(a: Point3, b: Point3, c: Point3) -> float:
+    ux, uy, uz = b[0] - a[0], b[1] - a[1], (b[2] - a[2]) / 100.0
+    vx, vy, vz = c[0] - a[0], c[1] - a[1], (c[2] - a[2]) / 100.0
+    cross_x = uy * vz - uz * vy
+    cross_y = uz * vx - ux * vz
+    cross_z = ux * vy - uy * vx
+    return 0.5 * math.sqrt(cross_x * cross_x + cross_y * cross_y + cross_z * cross_z)
+
+
+def split_triangle_mesh_by_tiles(
+    vertices: Sequence[Point3],
+    triangles: Sequence[int],
+    tile_size_m: float,
+    source_tile_origin_m: Point2,
+    max_tiles_per_triangle: int = 4096,
+) -> tuple[dict[tuple[int, int], dict[str, list]], dict[str, int]]:
+    """Split a tile-local triangle mesh into strictly bounded World Partition cells.
+
+    Input XY vertices are centimetres relative to source_tile_origin_m; Z is
+    absolute centimetres. Output XY is centimetres relative to each destination
+    tile origin. Clipping is performed in projected metres and interpolates Z,
+    so roads, roofs, vertical walls, stairs and props share one safe path.
+    """
+    if not math.isfinite(float(tile_size_m)) or tile_size_m <= 0:
+        raise ValueError("Tile size must be positive and finite")
+    if len(source_tile_origin_m) < 2 or not all(
+        math.isfinite(float(value)) for value in source_tile_origin_m[:2]
+    ):
+        raise ValueError("Source tile origin must contain finite XY coordinates")
+    if len(triangles) % 3:
+        raise ValueError("Triangle index array length must be divisible by three")
+    if max_tiles_per_triangle < 1:
+        raise ValueError("max_tiles_per_triangle must be positive")
+
+    source_x, source_y = float(source_tile_origin_m[0]), float(source_tile_origin_m[1])
+    world_vertices: list[Point3] = []
+    for vertex in vertices:
+        if len(vertex) < 3 or not all(math.isfinite(float(value)) for value in vertex[:3]):
+            raise ValueError("Mesh vertices must contain finite XYZ coordinates")
+        world_vertices.append((
+            source_x + float(vertex[0]) / 100.0,
+            source_y + float(vertex[1]) / 100.0,
+            float(vertex[2]),
+        ))
+
+    output: dict[tuple[int, int], dict[str, list]] = {}
+    lookup: dict[tuple[int, int], dict[tuple[float, float, float], int]] = {}
+    stats = {
+        "input_triangles": len(triangles) // 3,
+        "output_triangles": 0,
+        "split_input_triangles": 0,
+        "dropped_degenerate_triangles": 0,
+        "max_tiles_per_triangle": 0,
+    }
+
+    def append_vertex(tile_key_value: tuple[int, int], point: Point3) -> int:
+        tx, ty = tile_key_value
+        origin_x, origin_y = tx * tile_size_m, ty * tile_size_m
+        local = (
+            (min(max(point[0], origin_x), origin_x + tile_size_m) - origin_x) * 100.0,
+            (min(max(point[1], origin_y), origin_y + tile_size_m) - origin_y) * 100.0,
+            point[2],
+        )
+        key = tuple(round(value, 4) for value in local)
+        bucket = output.setdefault(tile_key_value, {"vertices": [], "triangles": []})
+        indices = lookup.setdefault(tile_key_value, {})
+        if key not in indices:
+            indices[key] = len(bucket["vertices"])
+            bucket["vertices"].append(local)
+        return indices[key]
+
+    for offset in range(0, len(triangles), 3):
+        try:
+            indices = [int(triangles[offset + index]) for index in range(3)]
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Triangle indices must be integers") from exc
+        if any(index < 0 or index >= len(world_vertices) for index in indices):
+            raise ValueError("Triangle index references a missing mesh vertex")
+
+        triangle = [world_vertices[index] for index in indices]
+        min_x = min(point[0] for point in triangle)
+        max_x = max(point[0] for point in triangle)
+        min_y = min(point[1] for point in triangle)
+        max_y = max(point[1] for point in triangle)
+        tx_min = math.floor(min_x / tile_size_m)
+        ty_min = math.floor(min_y / tile_size_m)
+        tx_max = _max_intersected_tile(max_x, min_x, tile_size_m)
+        ty_max = _max_intersected_tile(max_y, min_y, tile_size_m)
+        tile_count = (tx_max - tx_min + 1) * (ty_max - ty_min + 1)
+        if tile_count < 1:
+            raise ValueError("Mesh triangle produced an invalid tile range")
+        if tile_count > max_tiles_per_triangle:
+            raise ValueError(
+                "Mesh triangle spans too many World Partition tiles: "
+                + str(tile_count)
+            )
+        stats["max_tiles_per_triangle"] = max(stats["max_tiles_per_triangle"], tile_count)
+
+        touched_tiles = 0
+        for tx in range(tx_min, tx_max + 1):
+            for ty in range(ty_min, ty_max + 1):
+                left, bottom = tx * tile_size_m, ty * tile_size_m
+                right, top = left + tile_size_m, bottom + tile_size_m
+                clipped = _clip_triangle_polygon_to_tile(
+                    triangle, left, bottom, right, top
+                )
+                if len(clipped) < 3:
+                    continue
+
+                tile_key_value = (tx, ty)
+                emitted_here = 0
+                anchor = clipped[0]
+                for point_index in range(1, len(clipped) - 1):
+                    b, c = clipped[point_index], clipped[point_index + 1]
+                    if _triangle_area_3d_m2(anchor, b, c) <= 1e-10:
+                        continue
+                    out = output.setdefault(
+                        tile_key_value, {"vertices": [], "triangles": []}
+                    )
+                    triangle_indices = (
+                        append_vertex(tile_key_value, anchor),
+                        append_vertex(tile_key_value, b),
+                        append_vertex(tile_key_value, c),
+                    )
+                    out["triangles"].extend(triangle_indices)
+                    emitted_here += 1
+                    stats["output_triangles"] += 1
+                if emitted_here:
+                    touched_tiles += 1
+
+        if touched_tiles > 1:
+            stats["split_input_triangles"] += 1
+        if touched_tiles == 0:
+            stats["dropped_degenerate_triangles"] += 1
+
+    # Drop empty buckets defensively; their absence is useful to the caller.
+    output = {
+        key: value for key, value in output.items()
+        if len(value["vertices"]) >= 3 and len(value["triangles"]) >= 3
+    }
+    return output, stats
+
 def merge_mesh(
     target_vertices: list[Point3],
     target_triangles: list[int],
