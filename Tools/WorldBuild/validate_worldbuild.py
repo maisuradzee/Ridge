@@ -103,6 +103,10 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("terrain_draped_roads", "def road_strip_mesh" in helper and
         "surface_elevations_m" in prepare and "--dem" in prepare,
         "Roads follow per-vertex terrain elevations")
+    add("dsm_aware_building_base", "def assign_building_base_elevations" in prepare and
+        "nearby_road_surface_idw_estimate" in prepare and
+        "declared_dtm_building_footprint_median" in prepare,
+        "Buildings distinguish rooftop-prone DSM samples from DTM base elevations")
     add("tile_chunking", "TILE_SIZE_M = 256.0" in importer and
         "def new_bucket" in importer and "spawn_mesh_chunks" in importer,
         "Procedural geometry is merged into 256 m World Partition chunks")
