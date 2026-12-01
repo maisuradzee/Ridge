@@ -66,6 +66,36 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertEqual(source, "highway_class_estimate")
         self.assertEqual(fallback, 7.0)
 
+    def test_classifier_keeps_railway_stations_as_pois(self) -> None:
+        self.assertEqual(
+            worldbuild.classify({"railway": "station"}, True, False),
+            "poi",
+        )
+        self.assertEqual(
+            worldbuild.classify({"railway": "tram_stop"}, True, False),
+            "poi",
+        )
+
+    def test_closed_amenity_way_has_a_polygon_and_center_anchor(self) -> None:
+        element = {
+            "type": "way",
+            "id": 202,
+            "tags": {"amenity": "hospital", "name": "Test Hospital"},
+            "geometry": [
+                {"lon": 1.0, "lat": 1.0},
+                {"lon": 1.1, "lat": 1.0},
+                {"lon": 1.1, "lat": 1.1},
+                {"lon": 1.0, "lat": 1.0},
+            ],
+        }
+        feature = worldbuild.build_feature(
+            element, IdentityTransformer(), 0.0, 0.0, self.manifest
+        )
+        self.assertIsNotNone(feature)
+        self.assertEqual(feature["properties"]["category"], "poi")
+        self.assertEqual(feature["geometry"]["type"], "Polygon")
+        self.assertEqual(len(feature["properties"]["center_local_m"]), 2)
+
     def test_classifier_distinguishes_buildings_roads_and_parks(self) -> None:
         self.assertEqual(worldbuild.classify({"building": "yes"}, False, True), "building")
         self.assertEqual(worldbuild.classify({"highway": "residential"}, False, False), "road")
