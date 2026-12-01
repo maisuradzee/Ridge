@@ -25,6 +25,7 @@ from mesh_geometry import (
     clean_ring,
     extruded_building_mesh,
     merge_mesh,
+    polygon_anchor,
     polygon_surface_mesh,
     staircase_mesh,
     road_strip_mesh,
@@ -587,6 +588,14 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
             floor_base + floor_height * 0.5, stair_width * 1.5, stair_width * 1.5,
             math.degrees(yaw),
         )
+        # Top landing connects this level's upper flight to the next level's first flight.
+        landing_x = center[0] - ux * (stair_run * 0.5)
+        landing_y = center[1] - uy * (stair_run * 0.5)
+        add_horizontal_rect(
+            buckets, "building_stairs", landing_x, landing_y,
+            floor_base + floor_height, stair_width * 1.5, stair_width * 1.5,
+            math.degrees(yaw),
+        )
         counters["stair_flights"] += 2
         flights_built += 2
     counters["buildings_with_stairs"] += 1 if flights_built else 0
@@ -631,6 +640,7 @@ def import_buildings(features, buckets, counters):
             floor_count = int(round(float(props.get("levels") or height / 3.1)))
             floor_count = max(1, min(32, floor_count))
             normalized_ring, doorways, door_positions, door_source = select_building_doorways(polygon, props)
+            interior_center = polygon_anchor(normalized_ring)
             vertices, triangles = extruded_building_mesh(
                 polygon, elevation_samples, height, origin, building_fallback_z,
                 doorway_edges=doorways,
@@ -642,7 +652,7 @@ def import_buildings(features, buckets, counters):
             counters["building_entrance_sources"][door_source] += 1
             add_building_entry_canopies(buckets, normalized_ring, door_positions, building_fallback_z, counters)
             add_building_interiors(
-                buckets, normalized_ring, center, origin, building_fallback_z,
+                buckets, normalized_ring, interior_center, origin, building_fallback_z,
                 height, floor_count, counters,
             )
             add_facade_details(
