@@ -106,10 +106,13 @@ def actor_tags(actor):
         return []
 
 
-def clear_previous_import(actor_api):
+def clear_previous_import(actor_api, keep_build_id):
+    """Remove prior generations only after the new generation has been staged successfully."""
+    keep_tag = "RIDGE_BUILD_ID:" + str(keep_build_id)
     removed = 0
     for actor in actor_api.get_all_level_actors():
-        if RUN_TAG in actor_tags(actor):
+        tags = actor_tags(actor)
+        if RUN_TAG in tags and keep_tag not in tags:
             if actor_api.destroy_actor(actor):
                 removed += 1
     return removed
@@ -978,7 +981,7 @@ def ensure_materials():
     return materials
 
 
-def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report):
+def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_id):
     emitted = 0
     total_vertices = 0
     total_triangles = 0
@@ -1000,6 +1003,7 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report):
         actor.set_actor_label("RIDGE_" + kind.upper() + "_X" + str(tx) + "_Y" + str(ty), mark_dirty=True)
         actor.set_editor_property("tags", [
             unreal.Name(RUN_TAG),
+            unreal.Name("RIDGE_BUILD_ID:" + str(build_id)),
             unreal.Name("RIDGE_SURFACE:" + kind.upper()),
             unreal.Name("RIDGE_TILE:" + str(tx) + ":" + str(ty)),
         ])
@@ -1089,11 +1093,8 @@ def build_environment(actor_api):
     return dict(created)
 
 
-def place_player_start(actor_api, features):
-    for actor in actor_api.get_all_level_actors():
-        if "RIDGE_SABURTALO_START" in actor_tags(actor):
-            actor_api.destroy_actor(actor)
-
+def place_player_start(actor_api, features, build_id):
+    # Keep the previously committed generated start until the new map generation is saved.
     has_user_start = any(
         isinstance(actor, unreal.PlayerStart) and "RIDGE_SABURTALO_START" not in actor_tags(actor)
         for actor in actor_api.get_all_level_actors()
@@ -1126,7 +1127,11 @@ def place_player_start(actor_api, features):
     if actor is None:
         return "spawn_failed"
     actor.set_actor_label("RIDGE_SABURTALO_START", mark_dirty=True)
-    actor.set_editor_property("tags", [unreal.Name(RUN_TAG), unreal.Name("RIDGE_SABURTALO_START")])
+    actor.set_editor_property("tags", [
+        unreal.Name(RUN_TAG),
+        unreal.Name("RIDGE_BUILD_ID:" + str(build_id)),
+        unreal.Name("RIDGE_SABURTALO_START"),
+    ])
     return "created_near_world_origin_road"
 
 
@@ -1145,7 +1150,7 @@ def main():
             "RidgeWorldMeshActor class is not loaded. Compile RIDGE Game/Editor targets in UE 5.8 first."
         )
 
-    removed = clear_previous_import(actor_api)
+    build_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     counters = Counter()
     buckets = {}
 
@@ -1159,6 +1164,7 @@ def main():
         "schema": "ridge.saburtalo.unreal-import-report.v2",
         "status": "PROCEDURAL_MESH_GREYBOX_IMPORTED",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
+        "build_id": build_id,
         "map": MAP_PATH,
         "map_action": map_action,
         "world_partition": True,
@@ -1178,14 +1184,26 @@ def main():
             "Interior walls, room layouts, furniture, lifts, fire egress, accessibility verification, and server-authoritative building interaction remain separate systems."
         ],
     }
-    spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, result)
+    # Stage the new generation alongside the previous committed import.
+    spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, result, build_id)
     result["environment_actors_created"] = build_environment(actor_api)
-    result["player_start"] = place_player_start(actor_api, features)
+    result["player_start"] = place_player_start(actor_api, features, build_id)
 
     os.makedirs(os.path.dirname(REPORT_PATH), exist_ok=True)
+    staged_save = unreal.EditorLoadingAndSavingUtils.save_current_level()
+    if not staged_save:
+        raise RuntimeError(
+            "New world generation could not be staged to disk. The previous imported world was preserved."
+        )
+
+    # Commit only after the staged save succeeds; any earlier failure leaves the old world intact.
+    result["removed_previous_import_actors"] = clear_previous_import(actor_api, build_id)
     saved = unreal.EditorLoadingAndSavingUtils.save_current_level()
     if not saved:
-        raise RuntimeError("Procedural meshes were created but the map could not be saved.")
+        raise RuntimeError(
+            "The new world generation was staged, but old-generation cleanup could not be committed. "
+            "The saved map still contains the previous and new tagged generations; rerun the importer to reconcile."
+        )
     with open(REPORT_PATH, "w", encoding="utf-8") as handle:
         json.dump(result, handle, ensure_ascii=False, indent=2)
     unreal.log("RIDGE Saburtalo World Partition import completed: " + json.dumps(result, ensure_ascii=False))
