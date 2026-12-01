@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -342,6 +342,119 @@ def build_feature(
     }
 
 
+def assign_building_base_elevations(features: list[dict[str, Any]]) -> dict[str, Any]:
+    """Assign DTM bases directly; for DSM, infer a cautious base from nearby road samples.
+
+    Copernicus GLO-30 is a DSM. A building footprint sample can describe a roof,
+    not the ground. Nearby road samples are used only as a coarse fallback and
+    are explicitly tagged as estimates. A survey-grade DTM remains preferred.
+    """
+    cell_size = 128.0
+    road_grid: dict[tuple[int, int], list[tuple[float, float, float]]] = defaultdict(list)
+    road_sample_count = 0
+
+    for feature in features:
+        props = feature.get("properties") or {}
+        if props.get("category") != "road":
+            continue
+        points = props.get("local_geometry") or []
+        elevations = props.get("surface_elevations_m") or []
+        if len(points) != len(elevations):
+            continue
+        for point, elevation in zip(points, elevations):
+            if (
+                not isinstance(point, list) or len(point) < 2
+                or not isinstance(elevation, (int, float))
+                or not math.isfinite(float(elevation))
+            ):
+                continue
+            x, y, z = float(point[0]), float(point[1]), float(elevation)
+            key = (math.floor(x / cell_size), math.floor(y / cell_size))
+            road_grid[key].append((x, y, z))
+            road_sample_count += 1
+
+    counts: Counter[str] = Counter()
+    for feature in features:
+        props = feature.get("properties") or {}
+        if props.get("category") != "building":
+            continue
+        kind = props.get("surface_model_kind")
+        if kind == "DTM":
+            valid = [
+                float(value) for value in (props.get("surface_elevations_m") or [])
+                if isinstance(value, (int, float)) and math.isfinite(float(value))
+            ]
+            if valid:
+                valid.sort()
+                props["base_elevation_m"] = round(valid[len(valid) // 2], 3)
+                props["base_elevation_source"] = "declared_dtm_building_footprint_median"
+                counts["dtm_direct"] += 1
+            continue
+
+        if kind != "DSM":
+            continue
+
+        center = props.get("center_local_m")
+        if not isinstance(center, list) or len(center) < 2:
+            continue
+        x, y = float(center[0]), float(center[1])
+        cx, cy = math.floor(x / cell_size), math.floor(y / cell_size)
+        candidates: list[tuple[float, float]] = []
+        seen_cells: set[tuple[int, int]] = set()
+
+        # Expand from the nearest 128 m cell but stop before borrowing an unrelated district's grade.
+        for radius in range(0, 5):
+            for dx in range(-radius, radius + 1):
+                for dy in range(-radius, radius + 1):
+                    if max(abs(dx), abs(dy)) != radius:
+                        continue
+                    key = (cx + dx, cy + dy)
+                    if key in seen_cells:
+                        continue
+                    seen_cells.add(key)
+                    for rx, ry, rz in road_grid.get(key, []):
+                        distance = math.hypot(rx - x, ry - y)
+                        if distance <= 450.0:
+                            candidates.append((distance, rz))
+            if len(candidates) >= 6:
+                break
+
+        candidates.sort(key=lambda item: item[0])
+        nearest = candidates[:6]
+        if nearest:
+            # Use a distance-weighted grade from nearby roads; clamp influence to the local block.
+            if nearest[0][0] <= 12.0:
+                estimate = nearest[0][1]
+            else:
+                weights = [1.0 / max(distance, 12.0) ** 2 for distance, _ in nearest]
+                estimate = sum(weight * elevation for weight, (_, elevation) in zip(weights, nearest)) / sum(weights)
+            props["base_elevation_m"] = round(estimate, 3)
+            props["base_elevation_source"] = "nearby_road_surface_idw_estimate"
+            props["base_elevation_nearest_road_distance_m"] = round(nearest[0][0], 3)
+            counts["dsm_nearby_road_estimate"] += 1
+            continue
+
+        surface = props.get("surface_elevation_m")
+        height = props.get("height_m")
+        if (
+            isinstance(surface, (int, float))
+            and isinstance(height, (int, float))
+            and math.isfinite(float(surface))
+            and math.isfinite(float(height))
+        ):
+            props["base_elevation_m"] = round(float(surface) - float(height), 3)
+            props["base_elevation_source"] = "dsm_surface_minus_building_height_low_confidence"
+            counts["dsm_height_subtraction_fallback"] += 1
+        else:
+            props["base_elevation_source"] = "unavailable"
+            counts["base_elevation_unavailable"] += 1
+
+    return {
+        "road_elevation_sample_count": road_sample_count,
+        "building_base_elevation_sources": dict(counts),
+    }
+
+
 def run_self_test(manifest: dict[str, Any]) -> None:
     height, source, levels = building_height({"building": "apartments", "building:levels": "8"}, manifest)
     assert source == "levels_estimate" and levels == 8 and height == 24.8
@@ -446,6 +559,8 @@ def main() -> int:
     if dem_dataset is not None:
         dem_dataset.close()
 
+    building_base_summary = assign_building_base_elevations(features)
+
     if not features:
         raise SystemExit("No supported features were returned. Check the AOI or Overpass availability.")
 
@@ -475,6 +590,8 @@ def main() -> int:
             "height_estimates_are_not_survey_data": True,
             "surface_elevation_source": str(args.dem) if args.dem else "not_sampled",
             "surface_model_kind": args.elevation_model if args.dem else "not_available",
+        **building_base_summary,
+            "building_base_elevation_policy": "DTM_direct_or_nearby_road_surface_estimate_for_DSM",
         },
         "features": features,
     }
@@ -511,6 +628,7 @@ def main() -> int:
             "The AOI is a gameplay authoring rectangle, not an official administrative boundary.",
             "Terrain, materials, building interiors, navigation and runtime behavior are separate acceptance gates.",
             "Copernicus GLO-30 is a DSM and includes buildings/vegetation; do not treat it as bare-earth ground truth.",
+            "Building bases on DSM are approximated from nearby road surface samples; these are not surveyed foundation elevations.",
             "For final road crowns, building pads, stairs and ramps, supply a survey-grade DTM and pass --elevation-model DTM.",
             "No --dem means elevation samples are not attached; the UE greybox uses a flat zero-height placeholder."
         ],
