@@ -537,7 +537,10 @@ def add_building_interiors(buckets, polygon, center, origin, base_z, height, flo
             ring, elevations, origin, base_z,
             elevation_offset_m=floor_index * floor_height + 0.08,
         )
-        add_mesh(buckets, "building_floors", center[0], center[1], vertices, triangles)
+        add_mesh(
+            buckets, "building_floors", center[0], center[1],
+            vertices, triangles, tile_origin=origin,
+        )
         counters["building_floorplates"] += 1
     generated_floorplates = counters["building_floorplates"] - floorplates_before
     counters["buildings_with_floorplates"] += 1 if generated_floorplates == floors else 0
