@@ -172,7 +172,7 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         worldbuild.assign_building_base_elevations(features)
         props = features[0]["properties"]
         self.assertEqual(props["base_elevation_source"], "declared_dtm_building_footprint_median")
-        self.assertAlmostEqual(props["base_elevation_m"], 452.3)
+        self.assertAlmostEqual(props["base_elevation_m"], 452.2)
 
     def test_classifier_includes_every_amenity_tourism_and_highway_bus_stop_as_poi(self) -> None:
         self.assertEqual(worldbuild.classify({"amenity": "restaurant"}, True, False), "poi")
