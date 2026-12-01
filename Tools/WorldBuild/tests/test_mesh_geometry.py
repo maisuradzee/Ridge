@@ -290,5 +290,45 @@ class MeshGeometryTests(unittest.TestCase):
 
 
 
+    def test_mesh_batches_respect_triangle_and_vertex_budgets(self):
+        vertices = [
+            (0.0, 0.0, 0.0),
+            (1.0, 0.0, 0.0),
+            (1.0, 1.0, 0.0),
+            (0.0, 1.0, 0.0),
+        ]
+        batches = geometry.split_mesh_into_batches(
+            vertices, [0, 1, 2, 0, 2, 3],
+            max_vertices=3, max_triangles=1,
+        )
+        self.assertEqual(len(batches), 2)
+        self.assertEqual([len(indices) // 3 for _, indices in batches], [1, 1])
+        for batch_vertices, batch_triangles in batches:
+            self.assertLessEqual(len(batch_vertices), 3)
+            self.assertLessEqual(len(batch_triangles) // 3, 1)
+            self.assertTrue(all(0 <= i < len(batch_vertices) for i in batch_triangles))
+
+    def test_mesh_batching_preserves_triangle_order_and_positions(self):
+        vertices = [
+            (0.0, 0.0, 0.0), (2.0, 0.0, 0.0),
+            (2.0, 2.0, 1.0), (0.0, 2.0, 1.0),
+        ]
+        source_triangles = [0, 1, 2, 0, 2, 3]
+        batches = geometry.split_mesh_into_batches(
+            vertices, source_triangles, max_vertices=4, max_triangles=10
+        )
+        self.assertEqual(len(batches), 1)
+        batch_vertices, batch_triangles = batches[0]
+        rebuilt = [batch_vertices[index] for index in batch_triangles]
+        expected = [vertices[index] for index in source_triangles]
+        self.assertEqual(rebuilt, expected)
+
+    def test_mesh_batching_rejects_invalid_limits_and_indices(self):
+        with self.assertRaises(ValueError):
+            geometry.split_mesh_into_batches([], [], max_vertices=2)
+        with self.assertRaises(ValueError):
+            geometry.split_mesh_into_batches([(0, 0, 0)] * 3, [0, 1, 8])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
