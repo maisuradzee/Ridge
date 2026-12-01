@@ -143,6 +143,54 @@ def _aligned_polygon_heights(
     return [float(fallback_m)] * len(normalized_points)
 
 
+def polygon_anchor(points: Sequence[Sequence[float]]) -> Point2:
+    """Return a point inside a polygon, preferring its area centroid.
+
+    A concave polygon's area centroid can fall outside the footprint. When that
+    happens, use the centroid of the largest ear-clipped triangle, which is
+    guaranteed to lie within the simple polygon.
+    """
+    ring, triangles = triangulate_ring(points)
+    twice_area = 0.0
+    centroid_x = 0.0
+    centroid_y = 0.0
+    for index, point in enumerate(ring):
+        nxt = ring[(index + 1) % len(ring)]
+        cross = point[0] * nxt[1] - nxt[0] * point[1]
+        twice_area += cross
+        centroid_x += (point[0] + nxt[0]) * cross
+        centroid_y += (point[1] + nxt[1]) * cross
+
+    if abs(twice_area) > 1e-9:
+        candidate = (centroid_x / (3.0 * twice_area), centroid_y / (3.0 * twice_area))
+        inside = False
+        x, y = candidate
+        previous = ring[-1]
+        for current in ring:
+            x1, y1 = previous
+            x2, y2 = current
+            if (y1 > y) != (y2 > y):
+                intersection_x = (x2 - x1) * (y - y1) / ((y2 - y1) or 1e-12) + x1
+                if x < intersection_x:
+                    inside = not inside
+            previous = current
+        if inside:
+            return candidate
+
+    largest: tuple[float, Point2] | None = None
+    for index in range(0, len(triangles), 3):
+        a = ring[triangles[index]]
+        b = ring[triangles[index + 1]]
+        c = ring[triangles[index + 2]]
+        area = abs(_cross(a, b, c)) * 0.5
+        candidate = ((a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0)
+        if largest is None or area > largest[0]:
+            largest = (area, candidate)
+    if largest is None:
+        raise ValueError("Could not find an interior anchor for polygon")
+    return largest[1]
+
+
 def polygon_surface_mesh(
     points: Sequence[Sequence[float]],
     elevations_m: Sequence[float | None] | None,
