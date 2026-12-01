@@ -17,6 +17,8 @@ def main() -> int:
     parser.add_argument("--dem", type=Path, required=True, help="Local source GeoTIFF, e.g. Copernicus GLO-30")
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--size", type=int, default=2017, help="Landscape heightmap dimension; default 2017")
+    parser.add_argument("--surface-model-kind", choices=("DSM", "DTM"), default="DSM",
+                        help="Declare source raster type; Copernicus GLO-30 is a DSM, not a bare-earth DTM")
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
 
@@ -107,7 +109,14 @@ def main() -> int:
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_dem": str(args.dem),
         "source_dem_crs": source_crs,
-        "source_notice": "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Adapted from Copernicus WorldDEM-30.",
+        "source_model_type": args.surface_model_kind,
+        "source_notice": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+        "subsequent_user_disclaimer": "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.",
+        "source_model_warning": (
+            "Copernicus GLO-30 is a Digital Surface Model (DSM) and includes buildings, infrastructure and vegetation; it is not bare-earth terrain."
+            if args.surface_model_kind == "DSM" else
+            "The supplied raster is declared by the operator to be a bare-earth DTM; verify survey date, vertical datum, resolution and coverage."
+        ),
         "target_crs": crs,
         "heightmap": str(output),
         "dimensions": [args.size, args.size],
