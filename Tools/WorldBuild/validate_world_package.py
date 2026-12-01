@@ -94,12 +94,19 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
     if not isinstance(metadata, dict):
         metadata = {}
         fail("Package metadata object is missing.")
+    if not isinstance(manifest, dict):
+        fail("Manifest must be a JSON object.")
+        manifest = {}
+    coordinate_config = manifest.get("coordinate_system")
+    if not isinstance(coordinate_config, dict):
+        fail("Manifest coordinate_system object is missing.")
+        coordinate_config = {}
     expected_world_id = manifest.get("world_id")
     if metadata.get("schema") != "ridge.worldbuild.geojson.v1":
         fail("Package metadata schema must be ridge.worldbuild.geojson.v1.")
     if metadata.get("world_id") != expected_world_id:
         fail("Package world_id does not match the Saburtalo manifest.")
-    expected_crs = manifest.get("coordinate_system", {}).get("projected_crs")
+    expected_crs = coordinate_config.get("projected_crs")
     if metadata.get("projected_crs") != expected_crs:
         fail(f"Package projected_crs must be {expected_crs}.")
     if metadata.get("attribution") != "© OpenStreetMap contributors":
@@ -110,11 +117,19 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
         fail("Package must explicitly mark estimated heights as non-survey data.")
 
     package_bbox = metadata.get("area_of_interest")
-    manifest_bbox = manifest.get("area_of_interest", {})
+    manifest_bbox = manifest.get("area_of_interest")
+    bbox_keys = ("south", "west", "north", "east")
+    bbox_valid = (
+        isinstance(manifest_bbox, dict)
+        and all(_finite_number(manifest_bbox.get(key)) for key in bbox_keys)
+    )
+    if not bbox_valid:
+        fail("Manifest area_of_interest must contain finite south/west/north/east values.")
+        manifest_bbox = {}
     if not isinstance(package_bbox, dict):
         fail("Package metadata area_of_interest is missing.")
-    else:
-        for key in ("south", "west", "north", "east"):
+    elif bbox_valid:
+        for key in bbox_keys:
             if package_bbox.get(key) != manifest_bbox.get(key):
                 fail(f"Package area_of_interest.{key} differs from the manifest.")
 
@@ -142,14 +157,14 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
             fail(f"{prefix} has no properties object.")
             continue
         category = props.get("category")
-        if category not in CATEGORIES:
+        if not isinstance(category, str) or category not in CATEGORIES:
             fail(f"{prefix} has unsupported category {category!r}.")
         else:
             categories[category] += 1
 
         osm_type = props.get("osm_type")
         osm_id = props.get("osm_id")
-        if osm_type not in {"node", "way"} or not isinstance(osm_id, int) or isinstance(osm_id, bool) or osm_id <= 0:
+        if not isinstance(osm_type, str) or osm_type not in {"node", "way"} or not isinstance(osm_id, int) or isinstance(osm_id, bool) or osm_id <= 0:
             fail(f"{prefix} must preserve a positive OSM node/way identifier.")
         else:
             identity = (osm_type, osm_id)
@@ -162,7 +177,7 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
             fail(f"{prefix} does not identify OpenStreetMap as its source.")
 
         geometry = feature.get("geometry")
-        if not isinstance(geometry, dict) or geometry.get("type") not in GEOMETRIES:
+        if not isinstance(geometry, dict) or not isinstance(geometry.get("type"), str) or geometry.get("type") not in GEOMETRIES:
             fail(f"{prefix} has an unsupported or missing GeoJSON geometry.")
             continue
         geometry_type = geometry["type"]
@@ -175,7 +190,7 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
                 if not (-180.0 <= lon <= 180.0 and -90.0 <= lat <= 90.0):
                     fail(f"{prefix} contains coordinates outside valid WGS84 ranges.")
                     break
-                if package_bbox and not _inside_aoi(lon, lat, manifest_bbox):
+                if bbox_valid and not _inside_aoi(lon, lat, manifest_bbox):
                     source_points_outside_aoi += 1
 
         local_geometry = props.get("local_geometry")
@@ -202,13 +217,13 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
             height = props.get("height_m")
             if not _finite_number(height) or float(height) <= 0 or float(height) > 250:
                 fail(f"{prefix} building height_m must be finite and within (0, 250].")
-            if props.get("height_source") not in HEIGHT_SOURCES:
+            if not isinstance(props.get("height_source"), str) or props.get("height_source") not in HEIGHT_SOURCES:
                 fail(f"{prefix} building height_source is missing or unsupported.")
             base = props.get("base_elevation_m")
             base_source = props.get("base_elevation_source")
-            if base is not None and (not _finite_number(base) or base_source not in BASE_ELEVATION_SOURCES):
+            if base is not None and (not _finite_number(base) or not isinstance(base_source, str) or base_source not in BASE_ELEVATION_SOURCES):
                 fail(f"{prefix} building base elevation is invalid or lacks its source label.")
-            if base is None and base_source not in {None, "unavailable"}:
+            if base is None and base_source is not None and base_source != "unavailable":
                 fail(f"{prefix} building base_elevation_source claims a value that is absent.")
             entrances = props.get("entrances_local_m", [])
             if not isinstance(entrances, list):
@@ -251,9 +266,9 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
                     if value is not None and not _finite_number(value):
                         fail(f"{prefix} contains a non-finite elevation sample.")
                         break
-            if surface_kind not in {"DSM", "DTM"}:
+            if not isinstance(surface_kind, str) or surface_kind not in {"DSM", "DTM"}:
                 fail(f"{prefix} elevation samples are not labelled DSM or DTM.")
-        elif surface_kind in {"DSM", "DTM"}:
+        elif isinstance(surface_kind, str) and surface_kind in {"DSM", "DTM"}:
             fail(f"{prefix} declares an elevation model but contains no vertex samples.")
 
     if categories["building"] == 0:
@@ -275,7 +290,7 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
         warn("DSM elevations are surface samples, not bare-earth ground truth.")
     elif surface_model == "not_available":
         warn("No DEM was sampled; the Unreal importer will use a flat zero-height placeholder.")
-    elif surface_model not in {"DTM", "DSM"}:
+    elif not isinstance(surface_model, str) or surface_model not in {"DTM", "DSM"}:
         warn("No declared DTM/DSM model is available in package metadata.")
     if categories["building"] and not any(
         (feature.get("properties") or {}).get("entrances_local_m")
