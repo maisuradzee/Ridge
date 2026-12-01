@@ -771,6 +771,73 @@ def split_triangle_mesh_by_tiles(
     }
     return output, stats
 
+
+def split_mesh_into_batches(
+    vertices: Sequence[Point3],
+    triangles: Sequence[int],
+    max_vertices: int = 120_000,
+    max_triangles: int = 100_000,
+) -> list[tuple[list[Point3], list[int]]]:
+    """Split a mesh into bounded triangle batches without changing topology/order.
+
+    Vertices are remapped per batch, so every emitted batch is self-contained
+    and can be submitted as one ProceduralMeshComponent section/actor.
+    """
+    if max_vertices < 3 or max_triangles < 1:
+        raise ValueError("Mesh batch limits must allow at least one triangle")
+    if len(triangles) % 3:
+        raise ValueError("Triangle index array length must be divisible by three")
+
+    batches: list[tuple[list[Point3], list[int]]] = []
+    batch_vertices: list[Point3] = []
+    batch_triangles: list[int] = []
+    remap: dict[int, int] = {}
+
+    def flush() -> None:
+        nonlocal batch_vertices, batch_triangles, remap
+        if batch_triangles:
+            batches.append((batch_vertices, batch_triangles))
+        batch_vertices = []
+        batch_triangles = []
+        remap = {}
+
+    for offset in range(0, len(triangles), 3):
+        source_indices = []
+        for position in range(3):
+            raw_index = triangles[offset + position]
+            try:
+                index = int(raw_index)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("Triangle indices must be integers") from exc
+            if index < 0 or index >= len(vertices):
+                raise ValueError("Triangle index references a missing mesh vertex")
+            source_indices.append(index)
+
+        unique_new = {index for index in source_indices if index not in remap}
+        if len(unique_new) > max_vertices:
+            raise ValueError("A single triangle exceeds the mesh vertex batch limit")
+        if batch_triangles and (
+            len(batch_triangles) // 3 >= max_triangles
+            or len(batch_vertices) + len(unique_new) > max_vertices
+        ):
+            flush()
+
+        for source_index in source_indices:
+            if source_index not in remap:
+                point = vertices[source_index]
+                if len(point) < 3 or not all(
+                    math.isfinite(float(value)) for value in point[:3]
+                ):
+                    raise ValueError("Mesh vertices must contain finite XYZ coordinates")
+                remap[source_index] = len(batch_vertices)
+                batch_vertices.append((
+                    float(point[0]), float(point[1]), float(point[2])
+                ))
+            batch_triangles.append(remap[source_index])
+
+    flush()
+    return batches
+
 def merge_mesh(
     target_vertices: list[Point3],
     target_triangles: list[int],
