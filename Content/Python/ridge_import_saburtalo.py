@@ -34,6 +34,7 @@ from mesh_geometry import (
     road_strip_mesh,
     signed_area,
     tile_key,
+    split_triangle_mesh_by_tiles,
 )
 
 MAP_PATH = "/Game/Maps/Saburtalo_Blockout/SB_Blockout_01"
@@ -983,6 +984,52 @@ def ensure_materials():
     return materials
 
 
+
+def partition_buckets_to_world_tiles(buckets):
+    """Clip each generated surface into its actual 256 m World Partition cells."""
+    normalized = {}
+    totals = Counter()
+    totals["source_bucket_count"] = len(buckets)
+    for (source_tx, source_ty, kind), bucket in list(buckets.items()):
+        origin = bucket["origin"]
+        split, stats = split_triangle_mesh_by_tiles(
+            bucket["vertices"],
+            bucket["triangles"],
+            TILE_SIZE_M,
+            origin,
+        )
+        for metric in (
+            "input_triangles",
+            "output_triangles",
+            "split_input_triangles",
+            "dropped_degenerate_triangles",
+        ):
+            totals[metric] += stats[metric]
+        totals["max_tiles_per_triangle"] = max(
+            totals["max_tiles_per_triangle"], stats["max_tiles_per_triangle"]
+        )
+        for (tx, ty), part in split.items():
+            key = (tx, ty, kind)
+            if key not in normalized:
+                normalized[key] = {
+                    "vertices": [],
+                    "triangles": [],
+                    "origin": (tx * TILE_SIZE_M, ty * TILE_SIZE_M),
+                }
+            merge_mesh(
+                normalized[key]["vertices"],
+                normalized[key]["triangles"],
+                part["vertices"],
+                part["triangles"],
+            )
+
+    buckets.clear()
+    buckets.update(normalized)
+    totals["output_tile_count"] = len({(tx, ty) for tx, ty, _ in buckets})
+    totals["output_bucket_count"] = len(buckets)
+    totals["all_meshes_clipped_to_tile_bounds"] = True
+    return dict(totals)
+
 def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_id):
     emitted = 0
     total_vertices = 0
@@ -995,6 +1042,16 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_i
         if len(vertices) < 3 or len(triangles) < 3:
             continue
         origin = bucket["origin"]
+        tile_extent_cm = TILE_SIZE_M * 100.0
+        if any(
+            vertex[0] < -0.1 or vertex[0] > tile_extent_cm + 0.1
+            or vertex[1] < -0.1 or vertex[1] > tile_extent_cm + 0.1
+            for vertex in vertices
+        ):
+            raise RuntimeError(
+                "WorldBuild emitted geometry outside its World Partition tile bounds: "
+                + str(key)
+            )
         actor = actor_api.spawn_actor_from_class(
             mesh_class,
             unreal.Vector(origin[0] * 100.0, origin[1] * 100.0, 0.0),
@@ -1188,6 +1245,7 @@ def main():
     import_roads_and_rail(features, buckets, counters)
     import_green_water(features, buckets, counters)
     import_trees_poi(features, buckets, counters)
+    tile_partition_report = partition_buckets_to_world_tiles(buckets)
 
     materials = ensure_materials()
     result = {
@@ -1198,6 +1256,8 @@ def main():
         "map": MAP_PATH,
         "map_action": map_action,
         "world_partition": True,
+        "world_partition_tile_size_m": TILE_SIZE_M,
+        "tile_partition": tile_partition_report,
         "removed_previous_import_actors": 0,
         "input_feature_count": len(features),
         "package_validation": {
