@@ -136,6 +136,10 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         stage_index >= 0 and cleanup_index > stage_index and final_save_index > cleanup_index and
         "The previous imported world was preserved" in importer,
         "Previous world actors are retained until a complete new generation is staged to disk")
+    add("player_start_fallback_preserved", "def preserve_previous_generated_start" in importer and
+        "previous_generated_start_preserved_no_road_candidate" in importer and
+        "previous_generated_start_preserved_spawn_failed" in importer,
+        "A missing road candidate or PlayerStart spawn failure cannot delete the last committed start")
 
     add("materials_authored", "def ensure_materials" in importer and
         "MaterialEditingLibrary.recompile_material" in importer,
