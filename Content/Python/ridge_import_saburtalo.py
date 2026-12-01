@@ -227,12 +227,7 @@ def add_ellipsoid(buckets, kind, x_m, y_m, z_m, radius_x_m, radius_y_m, radius_z
             nxt = (segment + 1) % segments
             a, b, d, e = first + segment, first + nxt, second + nxt, second + segment
             triangles.extend((a, b, d, a, d, e))
-    # Emit back faces as well for leaf canopies, which may be viewed from below.
-    double_sided = []
-    for index in range(0, len(triangles), 3):
-        a, b, d = triangles[index:index + 3]
-        double_sided.extend((a, b, d, a, d, b))
-    add_mesh(buckets, kind, x_m, y_m, vertices, double_sided)
+    add_mesh(buckets, kind, x_m, y_m, vertices, triangles)
 
 
 def add_bus_shelter(buckets, x_m, y_m, z_m, yaw_degrees=0.0):
