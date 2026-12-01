@@ -15,7 +15,8 @@ public class RIDGE : ModuleRules
             "Json",
             "JsonUtilities",
             "AIModule",
-            "NavigationSystem"
+            "NavigationSystem",
+            "ProceduralMeshComponent"
         });
     }
 }
