@@ -21,6 +21,10 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             item["id"] == "mesh_navigation_collision" and item["status"] == "PASS"
             for item in report["checks_detail"]
         ))
+        self.assertTrue(any(
+            item["id"] == "transactional_world_reimport" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
 
     def test_missing_project_root_fails_closed(self):
         report = validate_worldbuild(ROOT / "missing-root")
