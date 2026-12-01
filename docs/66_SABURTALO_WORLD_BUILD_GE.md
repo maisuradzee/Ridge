@@ -89,7 +89,7 @@ Terrain data: Copernicus DEM GLO-30. For adapted GLO-30 data, include the report
 
 The editor importer creates/updates /Game/WorldPartition/HLODLayers/HLOD_Saburtalo_Simplified after GIS package validation and before map mutation. The layer uses MeshSimplify, a 512 m HLOD cell and a 768 m loading range. Its far proxies are configured without collision, distance-field generation or ray tracing; gameplay collision remains on the source actors.
 
-Static exterior/landscape surfaces (building_shell, roads, bridges, bridge piers, sidewalks, rail, green surfaces and mapped tree geometry) are marked as HLOD source components and assigned to the layer. Interior floorplates/stairs and small detail surfaces are excluded so distant building proxies remain exterior massing rather than carrying interior gameplay geometry. The HLOD batching policy is None, allowing the simplified-mesh builder to reduce the source geometry.
+Static exterior surfaces (building_shell, roads, bridges, bridge piers, sidewalks, rail, green surfaces, water and mapped tree geometry) are marked as HLOD source components and assigned to the layer. Interior floorplates/stairs and small detail surfaces are excluded so distant building proxies remain exterior massing rather than carrying interior gameplay geometry. The HLOD batching policy is None, allowing the simplified-mesh builder to reduce the source geometry.
 
 After running the importer and saving the map, run the two-stage commandlet from a Windows PowerShell session with UE 5.8 installed:
 
