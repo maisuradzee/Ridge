@@ -62,6 +62,36 @@ class MeshGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(vertices[0][2], 10300.0)
         self.assertAlmostEqual(vertices[3][2], 10000.0)
 
+    def test_building_extrusion_cuts_a_doorway_but_keeps_jambs_and_header(self) -> None:
+        vertices, triangles = geometry.extruded_building_mesh(
+            [(0, 0), (10, 0), (10, 10), (0, 10)],
+            None,
+            10.0,
+            (0, 0),
+            doorway_edges=[(0, 0.5, 1.0, 2.1)],
+        )
+        self.assertEqual(len(vertices), 20)
+        self.assertEqual(len(triangles), 48)
+        # Door header is retained above the 2.1 m opening.
+        self.assertTrue(any(abs(vertex[2] - 210.0) < 1e-6 for vertex in vertices))
+
+    def test_staircase_mesh_connects_floor_heights_with_treads_and_risers(self) -> None:
+        vertices, triangles = geometry.staircase_mesh(
+            center_xy_m=(10, 20),
+            base_elevation_m=100.0,
+            floor_height_m=3.0,
+            run_m=4.2,
+            width_m=1.1,
+            steps=12,
+            yaw_degrees=0.0,
+            tile_origin_m=(0, 0),
+        )
+        self.assertEqual(len(vertices), 12 * 8)
+        self.assertEqual(len(triangles), 12 * 24)
+        z_values = [vertex[2] for vertex in vertices]
+        self.assertAlmostEqual(min(z_values), 10000.0)
+        self.assertAlmostEqual(max(z_values), 10300.0)
+
     def test_park_surface_uses_terrain_samples_and_tile_local_coordinates(self) -> None:
         vertices, triangles = geometry.polygon_surface_mesh(
             [(260, 10), (270, 10), (270, 20), (260, 20)],
