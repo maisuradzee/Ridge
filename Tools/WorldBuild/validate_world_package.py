@@ -46,6 +46,38 @@ def _coordinate_pairs(value: Any) -> Iterable[tuple[float, float]]:
         yield from _coordinate_pairs(child)
 
 
+def _valid_position(value: Any) -> bool:
+    return (
+        isinstance(value, (list, tuple))
+        and len(value) in {2, 3}
+        and all(_finite_number(component) for component in value)
+    )
+
+
+def _valid_geometry_coordinates(geometry_type: str, coordinates: Any) -> bool:
+    """Check GeoJSON position nesting and closed polygon rings."""
+    if geometry_type == "Point":
+        return _valid_position(coordinates)
+    if geometry_type == "LineString":
+        return (
+            isinstance(coordinates, list)
+            and len(coordinates) >= 2
+            and all(_valid_position(point) for point in coordinates)
+        )
+    if geometry_type == "Polygon":
+        if not isinstance(coordinates, list) or not coordinates:
+            return False
+        for ring in coordinates:
+            if not isinstance(ring, list) or len(ring) < 4:
+                return False
+            if not all(_valid_position(point) for point in ring):
+                return False
+            if list(ring[0][:2]) != list(ring[-1][:2]):
+                return False
+        return True
+    return False
+
+
 def _local_points(geometry_type: str, local_geometry: Any) -> list[Any]:
     if geometry_type == "Point":
         return [local_geometry]
@@ -181,7 +213,10 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
             fail(f"{prefix} has an unsupported or missing GeoJSON geometry.")
             continue
         geometry_type = geometry["type"]
-        source_coords = list(_coordinate_pairs(geometry.get("coordinates")))
+        coordinates = geometry.get("coordinates")
+        if not _valid_geometry_coordinates(geometry_type, coordinates):
+            fail(f"{prefix} WGS84 coordinates do not match the {geometry_type} structure.")
+        source_coords = list(_coordinate_pairs(coordinates))
         if not source_coords:
             fail(f"{prefix} has no finite WGS84 coordinates.")
         else:
@@ -194,6 +229,8 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
                     source_points_outside_aoi += 1
 
         local_geometry = props.get("local_geometry")
+        if not _valid_geometry_coordinates(geometry_type, local_geometry):
+            fail(f"{prefix} local_geometry does not match the {geometry_type} coordinate structure.")
         points = _local_points(geometry_type, local_geometry)
         minimum_points = 1 if geometry_type == "Point" else 2 if geometry_type == "LineString" else 3
         if len(points) < minimum_points:
