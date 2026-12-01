@@ -1,6 +1,7 @@
 #include "RidgeWorldMeshActor.h"
 
 #include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 
 ARidgeWorldMeshActor::ARidgeWorldMeshActor()
 {
@@ -11,7 +12,7 @@ ARidgeWorldMeshActor::ARidgeWorldMeshActor()
     ProceduralMesh->SetMobility(EComponentMobility::Static);
     ProceduralMesh->bUseAsyncCooking = true;
     ProceduralMesh->SetCollisionProfileName(TEXT("BlockAll"));
-    ProceduralMesh->SetCanEverAffectNavigation(false);
+    ProceduralMesh->SetCanEverAffectNavigation(true);
 }
 
 bool ARidgeWorldMeshActor::BuildWorldMesh(
@@ -54,6 +55,7 @@ bool ARidgeWorldMeshActor::BuildWorldMesh(
     ProceduralMesh->SetCollisionEnabled(
         bCreateCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision
     );
+    ProceduralMesh->SetCanEverAffectNavigation(bCreateCollision);
     ProceduralMesh->CreateMeshSection(
         0,
         Vertices,
