@@ -167,6 +167,16 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "Street furniture is spaced along road distance and offset from the roadway")
     add("terrain_heightmap_tool", bool(terrain) and "heightmap" in terrain.lower(),
         "Copernicus DEM Landscape heightmap tool exists")
+    add("landscape_grid_vertex_alignment",
+        "def landscape_grid_parameters" in terrain and
+        "from_origin" in terrain and
+        "raster_pixel_centres_match_landscape_vertices" in terrain,
+        "DEM pixel centres align with the N-vertex/N-1-interval Unreal Landscape grid")
+    add("landscape_local_xy_placement",
+        "landscape_vertex_bounds_local_m" in terrain and
+        "landscape_corner_coordinates_local_cm" in terrain and
+        "world_origin_longitude" in terrain,
+        "Heightmap report exposes Landscape XY extent relative to the GIS world origin")
     add("world_package_validator_exists", bool(package_validator) and
         "def validate_world_package" in package_validator,
         "Generated GeoJSON packages have a dedicated pre-import validator")
