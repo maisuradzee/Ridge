@@ -128,6 +128,15 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("runtime_mesh_actor_used", "/Script/RIDGE.RidgeWorldMeshActor" in importer and
         "build_world_mesh(" in importer,
         "Editor importer creates procedural runtime mesh actors")
+    stage_index = importer.find("staged_save = unreal.EditorLoadingAndSavingUtils.save_current_level()")
+    cleanup_index = importer.find("clear_previous_import(actor_api, build_id)")
+    final_save_index = importer.find("saved = unreal.EditorLoadingAndSavingUtils.save_current_level()", cleanup_index)
+    add("transactional_world_reimport",
+        "RIDGE_BUILD_ID:" in importer and
+        stage_index >= 0 and cleanup_index > stage_index and final_save_index > cleanup_index and
+        "The previous imported world was preserved" in importer,
+        "Previous world actors are retained until a complete new generation is staged to disk")
+
     add("materials_authored", "def ensure_materials" in importer and
         "MaterialEditingLibrary.recompile_material" in importer,
         "Surface materials are authored and compiled in the Editor")
