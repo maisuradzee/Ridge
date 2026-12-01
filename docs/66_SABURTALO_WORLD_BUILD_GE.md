@@ -35,6 +35,14 @@ py Tools\WorldBuild\prepare_saburtalo_world.py --dem "D:\GIS\Copernicus\saburtal
 
 The first command downloads only the bounded vector features needed for the initial slice and stores a raw cache. Subsequent runs reuse the cache unless --refresh is passed. The processed GeoJSON contains original WGS84 geometry plus local metre coordinates relative to the manifest origin. When --dem is supplied, the pipeline samples **surface elevation** at each feature vertex and stores the profile for buildings, roads, parks and POIs. The model type is explicit in the data package: use DSM for Copernicus GLO-30, or pass --elevation-model DTM only when the supplied raster is a verified bare-earth DTM. These samples are visual placement estimates, not surveyed ground truth when the source is DSM. The same DEM must be used for heightmap preparation so the world geometry aligns with the Landscape. Without --dem, the importer uses a flat zero-height placeholder; do not treat it as terrain-aligned.
 
+Before opening Unreal, validate the generated package:
+
+~~~powershell
+py Tools\WorldBuild\validate_world_package.py --package "RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson"
+~~~
+
+The validator fails on malformed footprints, duplicate/missing OSM identities, unsupported categories, misaligned elevation samples, broken DSM/DTM labels, missing attribution, or a package that does not match the Saburtalo manifest. It reports warnings separately for DSM-only terrain, missing DEM samples, absent OSM snapshot timestamps and features extending beyond the AOI allowance. Continue to the Editor only when the report status is PASS or PASS_WITH_WARNINGS and review every warning.
+
 For terrain, obtain a Copernicus DEM GLO-30 GeoTIFF covering the manifest extent, then run:
 
 ~~~powershell
