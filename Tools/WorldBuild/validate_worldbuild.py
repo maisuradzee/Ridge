@@ -107,6 +107,9 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "nearby_road_surface_idw_estimate" in prepare and
         "declared_dtm_building_footprint_median" in prepare,
         "Buildings distinguish rooftop-prone DSM samples from DTM base elevations")
+    add("mapped_building_entrances", "def attach_entrance_nodes" in prepare and
+        "entrances_local_m" in prepare and 'node["entrance"]' in prepare,
+        "OSM entrance nodes are linked to the nearest building footprint")
     add("tile_chunking", "TILE_SIZE_M = 256.0" in importer and
         "def new_bucket" in importer and "spawn_mesh_chunks" in importer,
         "Procedural geometry is merged into 256 m World Partition chunks")
