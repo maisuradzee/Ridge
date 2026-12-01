@@ -12,6 +12,35 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "Tools" / "WorldBuild" / "saburtalo_world_manifest.json"
 
 
+def landscape_grid_parameters(
+    left: float, bottom: float, right: float, top: float, size: int
+) -> dict[str, float]:
+    """Return a raster transform envelope whose pixel centres equal Landscape vertices.
+
+    A Landscape with N vertices has N-1 intervals. Rasterio's affine transform
+    locates pixel centres half a pixel inside the outer bounds, so the sampling
+    envelope must extend half an interval beyond each Landscape edge.
+    """
+    import math
+
+    values = (left, bottom, right, top)
+    if size < 2 or not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("Landscape bounds must be finite and size must be at least 2")
+    if right <= left or top <= bottom:
+        raise ValueError("Landscape bounds must have positive width and height")
+
+    pixel_width = (right - left) / float(size - 1)
+    pixel_height = (top - bottom) / float(size - 1)
+    return {
+        "pixel_width_m": pixel_width,
+        "pixel_height_m": pixel_height,
+        "raster_left_m": left - pixel_width * 0.5,
+        "raster_bottom_m": bottom - pixel_height * 0.5,
+        "raster_right_m": right + pixel_width * 0.5,
+        "raster_top_m": top + pixel_height * 0.5,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dem", type=Path, required=True, help="Local source GeoTIFF, e.g. Copernicus GLO-30")
@@ -32,8 +61,9 @@ def main() -> int:
         import rasterio
         from PIL import Image
         from rasterio.enums import Resampling
-        from rasterio.transform import from_bounds
+        from rasterio.transform import from_origin
         from rasterio.warp import reproject, transform_bounds
+        from pyproj import Transformer
     except ImportError as exc:
         raise SystemExit(
             "Missing terrain dependencies. Install Tools/WorldBuild/requirements.txt"
@@ -62,8 +92,26 @@ def main() -> int:
     if x_span_m <= 0 or y_span_m <= 0:
         raise SystemExit("Invalid projected area of interest")
 
+    grid = landscape_grid_parameters(left, bottom, right, top, args.size)
     destination = np.full((args.size, args.size), np.nan, dtype=np.float32)
-    destination_transform = from_bounds(left, bottom, right, top, args.size, args.size)
+    destination_transform = from_origin(
+        grid["raster_left_m"],
+        grid["raster_top_m"],
+        grid["pixel_width_m"],
+        grid["pixel_height_m"],
+    )
+
+    coordinates = manifest["coordinate_system"]
+    origin_easting, origin_northing = Transformer.from_crs(
+        coordinates["source_crs"], crs, always_xy=True
+    ).transform(
+        float(coordinates["world_origin_longitude"]),
+        float(coordinates["world_origin_latitude"]),
+    )
+    local_left = left - origin_easting
+    local_bottom = bottom - origin_northing
+    local_right = right - origin_easting
+    local_top = top - origin_northing
 
     with rasterio.open(args.dem) as source:
         if source.crs is None:
@@ -132,11 +180,37 @@ def main() -> int:
             "right": round(right, 3),
             "top": round(top, 3)
         },
+        "landscape_vertex_bounds_local_m": {
+            "min_x": round(local_left, 3),
+            "min_y": round(local_bottom, 3),
+            "max_x": round(local_right, 3),
+            "max_y": round(local_top, 3),
+        },
+        "landscape_corner_coordinates_local_cm": {
+            "southwest": [round(local_left * 100.0, 3), round(local_bottom * 100.0, 3)],
+            "southeast": [round(local_right * 100.0, 3), round(local_bottom * 100.0, 3)],
+            "northwest": [round(local_left * 100.0, 3), round(local_top * 100.0, 3)],
+            "northeast": [round(local_right * 100.0, 3), round(local_top * 100.0, 3)],
+        },
         "landscape_transform": {
-            "x_scale_cm": round(x_span_m * 100.0 / (args.size - 1), 4),
-            "y_scale_cm": round(y_span_m * 100.0 / (args.size - 1), 4),
+            "x_scale_cm": round(grid["pixel_width_m"] * 100.0, 4),
+            "y_scale_cm": round(grid["pixel_height_m"] * 100.0, 4),
             "z_scale": round(landscape_z_scale_cm, 4),
             "actor_location_z_cm": round((min_elevation + max_elevation) * 50.0, 3),
+            "height_samples_align_to_landscape_vertices": True,
+            "heightmap_first_row_edge": "north",
+            "heightmap_last_row_edge": "south",
+            "raster_pixel_bounds_m": {
+                "left": round(grid["raster_left_m"], 3),
+                "bottom": round(grid["raster_bottom_m"], 3),
+                "right": round(grid["raster_right_m"], 3),
+                "top": round(grid["raster_top_m"], 3),
+            },
+            "raster_pixel_centres_match_landscape_vertices": True,
+            "placement_note": (
+                "Use landscape_vertex_bounds_local_m for XY placement relative to the manifest world origin. "
+                "Verify Landscape import row orientation in UE 5.8; the PNG first row represents north."
+            ),
         },
         "source_resolution_warning": "Resampling does not add detail. GLO-30 has approximately 30 m source spacing; curb, stair, retaining-wall and building-pad corrections need finer survey data.",
         "height_encoding": "16-bit unsigned PNG, 0=min elevation, 65535=max elevation; import using the transform above.",
