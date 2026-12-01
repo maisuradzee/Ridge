@@ -143,6 +143,71 @@ def _aligned_polygon_heights(
     return [float(fallback_m)] * len(normalized_points)
 
 
+def point_in_polygon(point: Point2, points: Sequence[Sequence[float]]) -> bool:
+    """Boundary-inclusive point-in-polygon test for a simple ring."""
+    ring = clean_ring(points)
+    x, y = float(point[0]), float(point[1])
+    inside = False
+    previous = ring[-1]
+    for current in ring:
+        distance, _ = _point_segment_distance((x, y), previous, current)
+        if distance <= 1e-7:
+            return True
+        x1, y1 = previous
+        x2, y2 = current
+        if (y1 > y) != (y2 > y):
+            intersection_x = (x2 - x1) * (y - y1) / ((y2 - y1) or 1e-12) + x1
+            if x < intersection_x:
+                inside = not inside
+        previous = current
+    return inside
+
+
+def oriented_rectangle_fits(
+    points: Sequence[Sequence[float]],
+    center_xy: Point2,
+    length_m: float,
+    width_m: float,
+    yaw_degrees: float,
+    sample_step_m: float = 0.35,
+) -> bool:
+    """Conservatively verify an oriented rectangle lies within a footprint."""
+    values = (center_xy[0], center_xy[1], length_m, width_m, yaw_degrees, sample_step_m)
+    if not all(math.isfinite(float(value)) for value in values):
+        return False
+    if length_m <= 0 or width_m <= 0 or sample_step_m <= 0:
+        return False
+    ring = clean_ring(points)
+    angle = math.radians(yaw_degrees)
+    cs, sn = math.cos(angle), math.sin(angle)
+    half_length, half_width = length_m * 0.5, width_m * 0.5
+    local_corners = [
+        (-half_length, -half_width),
+        (half_length, -half_width),
+        (half_length, half_width),
+        (-half_length, half_width),
+    ]
+    corners = [
+        (
+            center_xy[0] + x * cs - y * sn,
+            center_xy[1] + x * sn + y * cs,
+        )
+        for x, y in local_corners
+    ]
+    if not point_in_polygon(center_xy, ring):
+        return False
+    for edge_index, a in enumerate(corners):
+        b = corners[(edge_index + 1) % len(corners)]
+        distance = math.dist(a, b)
+        sample_count = max(1, int(math.ceil(distance / sample_step_m)))
+        for sample_index in range(sample_count + 1):
+            t = sample_index / sample_count
+            sample = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            if not point_in_polygon(sample, ring):
+                return False
+    return True
+
+
 def polygon_anchor(points: Sequence[Sequence[float]]) -> Point2:
     """Return a point inside a polygon, preferring its area centroid.
 
