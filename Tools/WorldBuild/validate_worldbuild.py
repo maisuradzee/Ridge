@@ -65,6 +65,18 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "PythonScriptPlugin enabled for editor authoring")
     add("procedural_mesh_plugin", enabled_plugins.get("ProceduralMeshComponent") is True,
         "ProceduralMeshComponent enabled")
+
+    hlod_plugin = next(
+        (item for item in project.get("Plugins", [])
+         if isinstance(item, dict) and item.get("Name") == "WorldPartitionHLODUtilities"),
+        {},
+    )
+    hlod_targets = hlod_plugin.get("TargetAllowList") or hlod_plugin.get("Whitelist") or []
+    add("world_partition_hlod_editor_plugin",
+        hlod_plugin.get("Enabled") is True and
+        "Editor" in hlod_targets and
+        "Game" not in hlod_targets and "Server" not in hlod_targets,
+        "WorldPartitionHLODUtilities is enabled only for Editor targets")
     add("world_partition_hlod_plugin",
         enabled_plugins.get("WorldPartitionHLODUtilities") is True and
         any(
@@ -183,6 +195,15 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "-BuildHLODs" in hlod_script and
         "HLOD_Saburtalo_Simplified.uasset" in hlod_script,
         "A guarded UE 5.8 commandlet runner sets up and builds the configured World Partition HLODs")
+
+    add("world_partition_hlod_runner_preflight",
+        "Build.version" in hlod_script and
+        "MajorVersion" in hlod_script and "MinorVersion" in hlod_script and
+        "5.8" in hlod_script and
+        "SB_Blockout_01.umap" in hlod_script and
+        "-AllowCommandletRendering" in hlod_script and
+        "LASTEXITCODE" in hlod_script,
+        "HLOD runner verifies UE 5.8, saved map, layer asset, commandlet rendering and process exit code")
     stage_index = importer.find("staged_save = unreal.EditorLoadingAndSavingUtils.save_current_level()")
     cleanup_index = importer.find("clear_previous_import(actor_api, build_id)")
     final_save_index = importer.find("saved = unreal.EditorLoadingAndSavingUtils.save_current_level()", cleanup_index)
