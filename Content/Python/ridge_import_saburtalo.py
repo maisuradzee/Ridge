@@ -52,6 +52,8 @@ MATERIAL_SPECS = {
     "building_windows": ("M_Ridge_Glass", (0.035, 0.085, 0.115), 0.20),
     "balconies": ("M_Ridge_Balcony", (0.58, 0.55, 0.49), 0.78),
     "roads": ("M_Ridge_Asphalt", (0.065, 0.075, 0.082), 0.94),
+    "bridges": ("M_Ridge_BridgeDeck", (0.22, 0.23, 0.23), 0.88),
+    "bridge_piers": ("M_Ridge_BridgeConcrete", (0.42, 0.41, 0.37), 0.91),
     "sidewalks": ("M_Ridge_Sidewalk", (0.31, 0.30, 0.28), 0.90),
     "road_markings": ("M_Ridge_RoadMarking", (0.78, 0.75, 0.66), 0.82),
     "rail": ("M_Ridge_Rail", (0.105, 0.115, 0.12), 0.38),
@@ -59,6 +61,7 @@ MATERIAL_SPECS = {
     "water": ("M_Ridge_Water", (0.035, 0.115, 0.16), 0.22),
     "trees": ("M_Ridge_Foliage", (0.075, 0.16, 0.065), 0.96),
     "streetlights": ("M_Ridge_StreetFurniture", (0.16, 0.17, 0.17), 0.48),
+    "bridge_railings": ("M_Ridge_BridgeMetal", (0.25, 0.27, 0.28), 0.42),
     "poi": ("M_Ridge_POI", (0.75, 0.35, 0.08), 0.55),
 }
 
@@ -187,6 +190,28 @@ def add_vertical_cylinder(buckets, kind, x_m, y_m, z_m, radius_m, height_m, side
         nxt = (i + 1) % sides
         triangles.extend((i, nxt, sides + nxt, i, sides + nxt, sides + i))
     add_mesh(buckets, kind, x_m, y_m, vertices, triangles)
+
+
+def add_vertical_barrier(buckets, kind, a, b, z1_m, z2_m, offset_m, height_m, tile_origin):
+    dx, dy = float(b[0]) - float(a[0]), float(b[1]) - float(a[1])
+    length = math.hypot(dx, dy)
+    if length < 0.5:
+        return
+    nx, ny = -dy / length, dx / length
+    ax = float(a[0]) + nx * offset_m
+    ay = float(a[1]) + ny * offset_m
+    bx = float(b[0]) + nx * offset_m
+    by = float(b[1]) + ny * offset_m
+    vertices = [
+        ((ax - tile_origin[0]) * 100.0, (ay - tile_origin[1]) * 100.0, z1_m * 100.0),
+        ((bx - tile_origin[0]) * 100.0, (by - tile_origin[1]) * 100.0, z2_m * 100.0),
+        ((bx - tile_origin[0]) * 100.0, (by - tile_origin[1]) * 100.0, (z2_m + height_m) * 100.0),
+        ((ax - tile_origin[0]) * 100.0, (ay - tile_origin[1]) * 100.0, (z1_m + height_m) * 100.0),
+    ]
+    # Double-sided thin wall, with no collision so railing detail does not inflate physics cost.
+    triangles = [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]
+    add_mesh(buckets, kind, (float(a[0]) + float(b[0])) * 0.5,
+             (float(a[1]) + float(b[1])) * 0.5, vertices, triangles, tile_origin=tile_origin)
 
 
 def add_cone(buckets, kind, x_m, y_m, z_m, radius_m, height_m, sides=8):
@@ -366,10 +391,23 @@ def import_roads_and_rail(features, buckets, counters):
             heights = [surface_z(props)] * len(path)
 
         if category == "road":
+            if tags.get("tunnel") in {"yes", "true", "1"} or tags.get("covered") in {"yes", "true", "1"}:
+                counters["road_tunnels_not_drawn_at_surface"] += 1
+                continue
             width = float(props.get("width_m") or 6.0)
             road_class = props.get("road_class") or tags.get("highway") or "unclassified"
+            is_bridge = tags.get("bridge") not in {None, "", "no", "false", "0"}
+            layer_value = tags.get("layer")
+            try:
+                layer_number = max(1, min(4, abs(int(layer_value)))) if layer_value is not None else 1
+            except (TypeError, ValueError):
+                layer_number = 1
+            is_dtm = props.get("surface_model_kind") == "DTM"
+            # A DTM reveals ground below a bridge. A DSM may already sample its deck surface.
+            bridge_clearance = (4.5 * layer_number) if is_bridge and is_dtm else 0.06
             travelled_m = 0.0
             next_lamp_m = 28.0
+            next_pier_m = 18.0
             for index in range(len(path) - 1):
                 if counters["road_segments"] >= MAX_ROAD_SEGMENTS:
                     break
@@ -386,10 +424,37 @@ def import_roads_and_rail(features, buckets, counters):
                     math.floor(mid_x / TILE_SIZE_M) * TILE_SIZE_M,
                     math.floor(mid_y / TILE_SIZE_M) * TILE_SIZE_M,
                 )
-                verts, tris = road_strip_mesh([a, b], [heights[index], heights[index + 1]],
-                                              width, origin, surface_z(props), vertical_offset_m=0.06)
-                add_mesh(buckets, "roads", mid_x, mid_y, verts, tris)
+                deck_offset = bridge_clearance
+                verts, tris = road_strip_mesh(
+                    [a, b], [heights[index], heights[index + 1]],
+                    width, origin, surface_z(props), vertical_offset_m=deck_offset
+                )
+                add_mesh(buckets, "bridges" if is_bridge else "roads",
+                         mid_x, mid_y, verts, tris)
                 counters["road_segments"] += 1
+
+                if is_bridge:
+                    counters["bridge_segments"] += 1
+                    for side in (-1.0, 1.0):
+                        add_vertical_barrier(
+                            buckets, "bridge_railings", a, b,
+                            float(heights[index]) + deck_offset,
+                            float(heights[index + 1]) + deck_offset,
+                            side * (width * 0.5 + 0.05), 1.05, origin
+                        )
+                    if bridge_clearance > 1.0:
+                        while travelled_m + segment_length >= next_pier_m:
+                            t = (next_pier_m - travelled_m) / segment_length
+                            px = float(a[0]) + dx * t
+                            py = float(a[1]) + dy * t
+                            base_z = float(heights[index]) + (float(heights[index + 1]) - float(heights[index])) * t
+                            add_vertical_cylinder(
+                                buckets, "bridge_piers", px, py, base_z,
+                                max(0.28, min(0.48, width * 0.055)),
+                                bridge_clearance, sides=10
+                            )
+                            counters["bridge_piers"] += 1
+                            next_pier_m += 18.0
 
                 if road_class in ROAD_CLASSES_WITH_SIDEWALKS:
                     for side in (-1.0, 1.0):
@@ -397,7 +462,7 @@ def import_roads_and_rail(features, buckets, counters):
                             [a, b], [heights[index], heights[index + 1]],
                             1.7, origin, surface_z(props),
                             lateral_offset_m=side * (width * 0.5 + 0.95),
-                            vertical_offset_m=0.18,
+                            vertical_offset_m=deck_offset + 0.18,
                         )
                         add_mesh(buckets, "sidewalks", mid_x, mid_y, sv, st)
                         counters["sidewalk_segments"] += 1
@@ -405,7 +470,7 @@ def import_roads_and_rail(features, buckets, counters):
                 if road_class in MAJOR_ROAD_CLASSES:
                     mv, mt = road_strip_mesh(
                         [a, b], [heights[index], heights[index + 1]],
-                        0.12, origin, surface_z(props), vertical_offset_m=0.145,
+                        0.12, origin, surface_z(props), vertical_offset_m=deck_offset + 0.145,
                     )
                     add_mesh(buckets, "road_markings", mid_x, mid_y, mv, mt)
 
@@ -422,7 +487,7 @@ def import_roads_and_rail(features, buckets, counters):
                         lamp_offset = width * 0.5 + 1.8
                         px = along_x + nx * lamp_offset
                         py = along_y + ny * lamp_offset
-                        lamp_z = float(heights[index]) + (float(heights[index + 1]) - float(heights[index])) * t
+                        lamp_z = float(heights[index]) + (float(heights[index + 1]) - float(heights[index])) * t + deck_offset
                         add_vertical_cylinder(buckets, "streetlights", px, py, lamp_z, 0.095, 6.0)
                         add_vertical_cylinder(
                             buckets, "streetlights", px + nx * 0.72, py + ny * 0.72,
@@ -454,6 +519,7 @@ def import_roads_and_rail(features, buckets, counters):
                                                vertical_offset_m=0.12)
                 add_mesh(buckets, "rail", mid_x, mid_y, bed_v, bed_t)
                 counters["rail_segments"] += 1
+
 
 
 def import_green_water(features, buckets, counters):
@@ -616,7 +682,7 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report):
         actor.set_world_material(materials.get(kind))
         vertices_ue = [unreal.Vector(float(v[0]), float(v[1]), float(v[2])) for v in vertices]
         collision = kind in {
-            "building_shell", "roads", "sidewalks", "rail", "green"
+            "building_shell", "roads", "bridges", "sidewalks", "rail", "green"
         }
         success = actor.build_world_mesh(vertices_ue, [int(i) for i in triangles], collision)
         if not success:
