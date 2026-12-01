@@ -174,6 +174,13 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "osm_id", "triangulate_ring", "surface_elevations_m", "ODbL-1.0", "area_of_interest"
     )),
         "Package validation checks OSM identity, polygon topology, elevation alignment, attribution and AOI")
+    validation_index = importer.find("package_validation = validate_world_package(package, manifest)")
+    map_mutation_index = importer.find("map_action = ensure_target_map()")
+    add("importer_package_validation_gate",
+        "from validate_world_package import validate_world_package" in importer and
+        validation_index >= 0 and map_mutation_index > validation_index and
+        'GeoJSON package validation failed before any map mutation' in importer,
+        "Unreal import refuses invalid GIS packages before creating or modifying the target map")
     add("osm_attribution", "OpenStreetMap" in prepare and "ODbL-1.0" in prepare,
         "OSM source attribution and license metadata are retained")
 
