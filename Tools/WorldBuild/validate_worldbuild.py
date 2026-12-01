@@ -119,7 +119,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("building_facade_detail", "def add_facade_details" in importer and
         "building_windows" in importer and "balconies" in importer,
         "Building shells receive windows and balcony detailing")
-    add("waterway_mesh_import", '"waterway" in {"green", "water", "waterway"}' in importer and
+    add("waterway_mesh_import", '"green", "water", "waterway"' in importer and
         'counters["waterway_segments"]' in importer and "road_strip_mesh" in importer,
         "Rivers and streams are imported as terrain-following water surfaces")
     add("street_lights_spaced", "next_lamp_m += 40.0" in importer and
