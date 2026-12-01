@@ -38,6 +38,14 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             for item in report["checks_detail"]
         ))
         self.assertTrue(any(
+            item["id"] == "world_partition_hlod_sources" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+        self.assertTrue(any(
+            item["id"] == "world_partition_hlod_commandlet" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+        self.assertTrue(any(
             item["id"] == "player_start_fallback_preserved" and item["status"] == "PASS"
             for item in report["checks_detail"]
         ))
