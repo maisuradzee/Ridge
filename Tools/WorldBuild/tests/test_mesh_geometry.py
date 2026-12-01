@@ -62,6 +62,21 @@ class MeshGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(vertices[0][2], 10300.0)
         self.assertAlmostEqual(vertices[3][2], 10000.0)
 
+    def test_polygon_anchor_is_area_centroid_for_convex_footprint(self) -> None:
+        anchor = geometry.polygon_anchor([(0, 0), (10, 0), (10, 8), (0, 8)])
+        self.assertAlmostEqual(anchor[0], 5.0)
+        self.assertAlmostEqual(anchor[1], 4.0)
+
+    def test_polygon_anchor_stays_inside_concave_l_footprint(self) -> None:
+        ring = [(0, 0), (4, 0), (4, 1), (1, 1), (1, 4), (0, 4)]
+        anchor = geometry.polygon_anchor(ring)
+        # The arithmetic/area centroid of this L shape can lie in its missing notch.
+        x, y = anchor
+        self.assertTrue(
+            (0 <= x <= 4 and 0 <= y <= 1)
+            or (0 <= x <= 1 and 0 <= y <= 4)
+        )
+
     def test_building_extrusion_cuts_a_doorway_but_keeps_jambs_and_header(self) -> None:
         vertices, triangles = geometry.extruded_building_mesh(
             [(0, 0), (10, 0), (10, 10), (0, 10)],
