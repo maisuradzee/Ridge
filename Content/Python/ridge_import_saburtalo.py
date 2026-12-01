@@ -460,7 +460,30 @@ def import_green_water(features, buckets, counters):
     for feature in features:
         props = feature.get("properties") or {}
         kind = props.get("category")
-        if kind not in {"green", "water"}:
+        if kind not in {"green", "water", "waterway"}:
+            continue
+        if kind == "waterway":
+            path = feature_line(props)
+            if len(path) < 2:
+                continue
+            elevations = props.get("surface_elevations_m") or []
+            if len(elevations) != len(path):
+                elevations = [surface_z(props)] * len(path)
+            width = float(props.get("width_m") or 2.0)
+            for index in range(len(path) - 1):
+                a, b = path[index], path[index + 1]
+                mid_x = (float(a[0]) + float(b[0])) * 0.5
+                mid_y = (float(a[1]) + float(b[1])) * 0.5
+                origin = (
+                    math.floor(mid_x / TILE_SIZE_M) * TILE_SIZE_M,
+                    math.floor(mid_y / TILE_SIZE_M) * TILE_SIZE_M,
+                )
+                vertices, triangles = road_strip_mesh(
+                    [a, b], [elevations[index], elevations[index + 1]],
+                    width, origin, surface_z(props), vertical_offset_m=0.16,
+                )
+                add_mesh(buckets, "water", mid_x, mid_y, vertices, triangles)
+                counters["waterway_segments"] += 1
             continue
         polygon = feature_polygon(props)
         if not polygon:
