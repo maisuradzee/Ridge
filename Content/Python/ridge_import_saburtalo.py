@@ -229,7 +229,8 @@ def add_ellipsoid(buckets, kind, x_m, y_m, z_m, radius_x_m, radius_y_m, radius_z
         for segment in range(segments):
             nxt = (segment + 1) % segments
             a, b, d, e = first + segment, first + nxt, second + nxt, second + segment
-            triangles.extend((a, b, d, a, d, e))
+            # Ring traversal moves downward in latitude; reverse the face winding for outward normals.
+            triangles.extend((a, d, b, a, e, d))
     add_mesh(buckets, kind, x_m, y_m, vertices, triangles)
 
 
