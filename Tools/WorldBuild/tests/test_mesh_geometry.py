@@ -87,7 +87,7 @@ class MeshGeometryTests(unittest.TestCase):
             tile_origin_m=(0, 0),
         )
         self.assertEqual(len(vertices), 12 * 8)
-        self.assertEqual(len(triangles), 12 * 24)
+        self.assertEqual(len(triangles), 12 * 12)
         z_values = [vertex[2] for vertex in vertices]
         self.assertAlmostEqual(min(z_values), 10000.0)
         self.assertAlmostEqual(max(z_values), 10300.0)
