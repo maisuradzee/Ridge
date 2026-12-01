@@ -1168,7 +1168,7 @@ def main():
         "map": MAP_PATH,
         "map_action": map_action,
         "world_partition": True,
-        "removed_previous_import_actors": removed,
+        "removed_previous_import_actors": 0,
         "input_feature_count": len(features),
         "counters": dict(counters),
         "material_assets": {
