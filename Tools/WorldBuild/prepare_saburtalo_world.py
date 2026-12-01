@@ -45,11 +45,23 @@ GREEN_LANDUSE = {
 }
 GREEN_LEISURE = {"park", "garden", "pitch", "playground", "nature_reserve"}
 GREEN_NATURAL = {"wood", "scrub", "heath", "grassland", "wetland"}
+WATERWAY_WIDTHS = {
+    "river": 18.0, "canal": 8.0, "stream": 3.0, "ditch": 1.0,
+    "drain": 1.0, "derelict_canal": 5.0, "fairway": 12.0,
+}
 POI_AMENITIES = {
     "university", "school", "college", "hospital", "clinic", "doctors",
     "pharmacy", "police", "fire_station", "bus_station", "place_of_worship",
     "marketplace", "sports_centre", "library", "kindergarten", "community_centre",
-    "parking", "bank", "fuel",
+    "parking", "bank", "fuel", "restaurant", "cafe", "fast_food",
+    "food_court", "bar", "pub", "nightclub", "cinema", "theatre",
+    "arts_centre", "music_venue", "atm", "post_office", "post_box",
+    "parcel_locker", "bus_station", "taxi", "bicycle_rental", "car_rental",
+    "car_wash", "charging_station", "toilets", "drinking_water", "fountain",
+    "bench", "waste_basket", "recycling", "vending_machine", "veterinary",
+    "dentist", "beauty_salon", "hairdresser", "laundry", "internet_cafe",
+    "coworking_space", "social_facility", "townhall", "courthouse",
+    "registry_office", "childcare", "language_school",
 }
 
 
@@ -74,14 +86,21 @@ def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None
         return "building"
     if (
         tags.get("railway") in {"station", "halt", "tram_stop", "subway_entrance"}
-        or tags.get("amenity") in POI_AMENITIES
+        or tags.get("amenity")
         or tags.get("shop")
         or tags.get("public_transport")
+        or tags.get("tourism")
+        or tags.get("historic")
+        or tags.get("office")
+        or tags.get("craft")
+        or tags.get("highway") in {"bus_stop", "services", "rest_area"}
     ):
         return "poi"
     if tags.get("highway"):
         return "road"
-    if tags.get("waterway") or tags.get("natural") == "water":
+    if tags.get("waterway"):
+        return "waterway"
+    if tags.get("natural") == "water" or tags.get("water") or tags.get("landuse") == "reservoir":
         return "water"
     if tags.get("railway"):
         return "rail"
@@ -154,14 +173,24 @@ def overpass_query(bbox: dict[str, float]) -> str:
         f'way["highway"]{box};',
         f'way["railway"]{box};',
         f'way["waterway"]{box};',
+        f'way["water"]{box};',
+        f'way["landuse"="reservoir"]{box};',
         f'way["natural"~"water|wood|scrub|heath|grassland|wetland"]{box};',
         f'way["landuse"~"forest|grass|meadow|orchard|vineyard|allotments|recreation_ground|village_green|cemetery|conservation"]{box};',
         f'way["leisure"~"park|garden|pitch|playground|nature_reserve"]{box};',
-        f'way["amenity"~"university|school|college|hospital|clinic|doctors|pharmacy|police|fire_station|bus_station|place_of_worship|marketplace|sports_centre|library|kindergarten|community_centre|parking|bank|fuel"]{box};',
+        f'way["amenity"]{box};',
+        f'way["tourism"]{box};',
+        f'way["historic"]{box};',
+        f'way["office"]{box};',
+        f'way["craft"]{box};',
         f'way["shop"]{box};',
         f'node["amenity"]{box};',
         f'node["shop"]{box};',
         f'node["public_transport"]{box};',
+        f'node["tourism"]{box};',
+        f'node["historic"]{box};',
+        f'node["office"]{box};',
+        f'node["craft"]{box};',
         f'node["railway"="station"]{box};',
         f'node["natural"="tree"]{box};',
     ]
@@ -314,15 +343,32 @@ def build_feature(
         props["levels"] = levels
         props["entrance_tags_present"] = any(k.startswith("entrance") for k in tags)
         if (
-            tags.get("amenity") in POI_AMENITIES
+            tags.get("amenity")
             or tags.get("shop")
             or tags.get("public_transport")
+            or tags.get("tourism")
+            or tags.get("historic")
+            or tags.get("office")
+            or tags.get("craft")
         ):
-            props["poi_kind"] = tags.get("amenity") or tags.get("shop") or tags.get("public_transport")
+            props["poi_kind"] = (
+                tags.get("amenity") or tags.get("shop") or tags.get("public_transport")
+                or tags.get("tourism") or tags.get("historic") or tags.get("office") or tags.get("craft")
+            )
             props["poi_name"] = tags.get("name") or tags.get("name:ka") or tags.get("ref")
     elif category == "poi":
-        props["poi_kind"] = tags.get("amenity") or tags.get("shop") or tags.get("railway") or tags.get("public_transport") or "point_of_interest"
+        props["poi_kind"] = (
+            tags.get("amenity") or tags.get("shop") or tags.get("railway")
+            or tags.get("public_transport") or tags.get("tourism") or tags.get("historic")
+            or tags.get("office") or tags.get("craft") or tags.get("highway")
+            or "point_of_interest"
+        )
         props["poi_name"] = tags.get("name") or tags.get("name:ka") or tags.get("ref")
+    elif category == "waterway":
+        props["width_m"] = parse_measure(tags.get("width")) or WATERWAY_WIDTHS.get(
+            tags.get("waterway", ""), 2.0
+        )
+        props["waterway_kind"] = tags.get("waterway", "stream")
     elif category == "road":
         width, source = road_width(tags, manifest)
         props["width_m"] = width
