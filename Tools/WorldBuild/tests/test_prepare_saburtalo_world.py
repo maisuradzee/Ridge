@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "Tools" / "WorldBuild" / "prepare_saburtalo_world.py"
+MANIFEST_PATH = ROOT / "Tools" / "WorldBuild" / "saburtalo_world_manifest.json"
+
+spec = importlib.util.spec_from_file_location("ridge_worldbuild", SCRIPT)
+worldbuild = importlib.util.module_from_spec(spec)
+assert spec and spec.loader
+spec.loader.exec_module(worldbuild)
+
+
+class IdentityTransformer:
+    def transform(self, lon: float, lat: float) -> tuple[float, float]:
+        return lon, lat
+
+
+class SaburtaloWorldBuildTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+    def test_manifest_has_consistent_projected_origin(self) -> None:
+        self.assertEqual(self.manifest["coordinate_system"]["projected_crs"], "EPSG:32638")
+        self.assertEqual(self.manifest["coordinate_system"]["engine_axes"], "X=east, Y=north, Z=up")
+        bbox = self.manifest["area_of_interest"]
+        self.assertLess(bbox["south"], bbox["north"])
+        self.assertLess(bbox["west"], bbox["east"])
+
+    def test_measure_units(self) -> None:
+        self.assertAlmostEqual(worldbuild.parse_measure("12 ft") or 0, 3.6576, places=3)
+        self.assertAlmostEqual(worldbuild.parse_measure("145 cm") or 0, 1.45, places=3)
+        self.assertIsNone(worldbuild.parse_measure("unknown"))
+
+    def test_building_height_prefers_explicit_height_then_levels(self) -> None:
+        explicit, source, _ = worldbuild.building_height(
+            {"building": "apartments", "height": "31 m", "building:levels": "9"},
+            self.manifest,
+        )
+        self.assertEqual(source, "osm_height")
+        self.assertEqual(explicit, 31.0)
+
+        derived, source, levels = worldbuild.building_height(
+            {"building": "apartments", "building:levels": "8"},
+            self.manifest,
+        )
+        self.assertEqual(source, "levels_estimate")
+        self.assertEqual(levels, 8)
+        self.assertAlmostEqual(derived, 24.8)
+
+    def test_road_width_source_hierarchy(self) -> None:
+        explicit, source = worldbuild.road_width({"highway": "primary", "width": "16m"}, self.manifest)
+        self.assertEqual(source, "osm_width")
+        self.assertEqual(explicit, 16.0)
+
+        lanes, source = worldbuild.road_width({"highway": "primary", "lanes": "4"}, self.manifest)
+        self.assertEqual(source, "lanes_estimate")
+        self.assertAlmostEqual(lanes, 13.75)
+
+        fallback, source = worldbuild.road_width({"highway": "residential"}, self.manifest)
+        self.assertEqual(source, "highway_class_estimate")
+        self.assertEqual(fallback, 7.0)
+
+    def test_classifier_distinguishes_buildings_roads_and_parks(self) -> None:
+        self.assertEqual(worldbuild.classify({"building": "yes"}, False, True), "building")
+        self.assertEqual(worldbuild.classify({"highway": "residential"}, False, False), "road")
+        self.assertEqual(worldbuild.classify({"leisure": "park"}, False, True), "green")
+
+    def test_overpass_query_contains_whitespace_and_bounded_bbox(self) -> None:
+        query = worldbuild.overpass_query(self.manifest["area_of_interest"])
+        self.assertIn("\n", query)
+        self.assertIn('way["building"]', query)
+        self.assertIn("(41.708,44.728,41.758,44.794)", query)
+        self.assertIn("out body center geom", query)
+
+    def test_feature_geometry_keeps_dem_elevation_samples(self) -> None:
+        element = {
+            "type": "way",
+            "id": 101,
+            "tags": {"building": "apartments", "building:levels": "5"},
+            "geometry": [
+                {"lon": 1.0, "lat": 1.0},
+                {"lon": 2.0, "lat": 1.0},
+                {"lon": 2.0, "lat": 2.0},
+                {"lon": 1.0, "lat": 1.0},
+            ],
+        }
+        feature = worldbuild.build_feature(
+            element, IdentityTransformer(), 0.0, 0.0, self.manifest,
+            lambda east, north: 100.0 + east + north,
+        )
+        self.assertIsNotNone(feature)
+        props = feature["properties"]
+        self.assertEqual(props["ground_elevation_source"], "copernicus_dem_sample")
+        self.assertEqual(len(props["ground_elevations_m"]), 4)
+        self.assertIsInstance(props["ground_elevation_m"], float)
+        self.assertEqual(props["category"], "building")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
