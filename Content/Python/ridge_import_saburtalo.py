@@ -26,6 +26,7 @@ from mesh_geometry import (
     merge_mesh,
     polygon_surface_mesh,
     road_strip_mesh,
+    signed_area,
     tile_key,
 )
 
@@ -151,10 +152,22 @@ def new_bucket(buckets, kind, x_m, y_m):
     return buckets[key]
 
 
-def add_mesh(buckets, kind, x_m, y_m, vertices, triangles):
+def add_mesh(buckets, kind, x_m, y_m, vertices, triangles, tile_origin=None):
     if not vertices or not triangles:
         return
-    bucket = new_bucket(buckets, kind, x_m, y_m)
+    if tile_origin is None:
+        bucket = new_bucket(buckets, kind, x_m, y_m)
+    else:
+        tx = int(round(float(tile_origin[0]) / TILE_SIZE_M))
+        ty = int(round(float(tile_origin[1]) / TILE_SIZE_M))
+        key = (tx, ty, kind)
+        if key not in buckets:
+            buckets[key] = {
+                "vertices": [],
+                "triangles": [],
+                "origin": (float(tile_origin[0]), float(tile_origin[1])),
+            }
+        bucket = buckets[key]
     merge_mesh(bucket["vertices"], bucket["triangles"], vertices, triangles)
 
 
@@ -215,6 +228,8 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
         "apartments", "residential", "house", "dormitory", "terrace"
     }
 
+    # OSM rings may arrive clockwise or counter-clockwise; always offset details outwards.
+    orientation = 1.0 if signed_area([(float(p[0]), float(p[1])) for p in polygon]) >= 0 else -1.0
     # Windows are placed on every sufficiently long exterior edge and are merged per 256 m tile.
     for edge_i in range(len(polygon)):
         a = polygon[edge_i]
@@ -223,7 +238,7 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
         length = math.hypot(dx, dy)
         if length < 5.0:
             continue
-        nx, ny = dy / length, -dx / length
+        nx, ny = orientation * dy / length, -orientation * dx / length
         window_count = max(1, min(12, int(length / 3.2)))
         window_width = min(1.35, (length / window_count) * 0.55)
         z_base = (float(elevations[edge_i]) + float(elevations[(edge_i + 1) % len(polygon)])) * 0.5
@@ -255,7 +270,7 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
                      (cy - dy / length * half - tile_origin[1]) * 100.0,
                      (center_z + half_h) * 100.0),
                 ]
-                add_mesh(buckets, "building_windows", cx, cy, local, [0, 1, 2, 0, 2, 3])
+                add_mesh(buckets, "building_windows", cx, cy, local, [0, 1, 2, 0, 2, 3], tile_origin=tile_origin)
                 counters["facade_windows"] += 1
 
                 if building_is_residential and (j % 3 == 1) and counters["balconies"] < MAX_BALCONIES:
@@ -276,7 +291,7 @@ def add_facade_details(buckets, props, polygon, tile_origin, height_m, counters)
                          (by - dy / length * half + ny * balcony_depth * 0.5 - tile_origin[1]) * 100.0,
                          base_z * 100.0),
                     ]
-                    add_mesh(buckets, "balconies", bx, by, slab, [0, 1, 2, 0, 2, 3])
+                    add_mesh(buckets, "balconies", bx, by, slab, [0, 1, 2, 0, 2, 3], tile_origin=tile_origin)
                     counters["balconies"] += 1
 
 
@@ -329,12 +344,17 @@ def import_roads_and_rail(features, buckets, counters):
         if category == "road":
             width = float(props.get("width_m") or 6.0)
             road_class = props.get("road_class") or tags.get("highway") or "unclassified"
-            road_kind = "roads"
+            travelled_m = 0.0
+            next_lamp_m = 28.0
             for index in range(len(path) - 1):
                 if counters["road_segments"] >= MAX_ROAD_SEGMENTS:
                     break
                 a, b = path[index], path[index + 1]
-                if math.hypot(float(b[0]) - float(a[0]), float(b[1]) - float(a[1])) < 1.0:
+                dx = float(b[0]) - float(a[0])
+                dy = float(b[1]) - float(a[1])
+                segment_length = math.hypot(dx, dy)
+                if segment_length < 1.0:
+                    travelled_m += segment_length
                     continue
                 mid_x = (float(a[0]) + float(b[0])) * 0.5
                 mid_y = (float(a[1]) + float(b[1])) * 0.5
@@ -344,7 +364,7 @@ def import_roads_and_rail(features, buckets, counters):
                 )
                 verts, tris = road_strip_mesh([a, b], [heights[index], heights[index + 1]],
                                               width, origin, ground_z(props), vertical_offset_m=0.06)
-                add_mesh(buckets, road_kind, mid_x, mid_y, verts, tris)
+                add_mesh(buckets, "roads", mid_x, mid_y, verts, tris)
                 counters["road_segments"] += 1
 
                 if road_class in ROAD_CLASSES_WITH_SIDEWALKS:
@@ -365,13 +385,28 @@ def import_roads_and_rail(features, buckets, counters):
                     )
                     add_mesh(buckets, "road_markings", mid_x, mid_y, mv, mt)
 
-                # Street furniture is sparse and deterministic; one light every ~40 m on major roads.
+                # Place streetlights at measured intervals, offset perpendicular to the road.
                 if road_class in {"trunk", "primary", "secondary"} and int(props.get("osm_id", 0)) % 3 == 0:
-                    if counters["streetlights"] < MAX_STREETLIGHTS and index % 4 == 0:
-                        px, py = mid_x + (width * 0.5 + 1.8), mid_y
-                        add_vertical_cylinder(buckets, "streetlights", px, py, (heights[index] + heights[index + 1]) * 0.5, 0.095, 6.0)
-                        add_vertical_cylinder(buckets, "streetlights", px + 0.65, py, (heights[index] + heights[index + 1]) * 0.5 + 5.6, 0.11, 0.18)
+                    while (
+                        counters["streetlights"] < MAX_STREETLIGHTS
+                        and travelled_m + segment_length >= next_lamp_m
+                    ):
+                        t = (next_lamp_m - travelled_m) / segment_length
+                        nx, ny = -dy / segment_length, dx / segment_length
+                        along_x = float(a[0]) + dx * t
+                        along_y = float(a[1]) + dy * t
+                        lamp_offset = width * 0.5 + 1.8
+                        px = along_x + nx * lamp_offset
+                        py = along_y + ny * lamp_offset
+                        lamp_z = float(heights[index]) + (float(heights[index + 1]) - float(heights[index])) * t
+                        add_vertical_cylinder(buckets, "streetlights", px, py, lamp_z, 0.095, 6.0)
+                        add_vertical_cylinder(
+                            buckets, "streetlights", px + nx * 0.72, py + ny * 0.72,
+                            lamp_z + 5.65, 0.12, 0.16
+                        )
                         counters["streetlights"] += 1
+                        next_lamp_m += 40.0
+                travelled_m += segment_length
 
         else:
             if tags.get("tunnel") in {"yes", "true", "1"} or tags.get("location") == "underground":
