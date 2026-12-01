@@ -31,6 +31,7 @@ jobs:
           python -m py_compile \
             Tools/WorldBuild/prepare_saburtalo_world.py \
             Tools/WorldBuild/build_saburtalo_heightmap.py \
+            Tools/WorldBuild/mesh_geometry.py \
             Content/Python/ridge_import_saburtalo.py
 
       - name: Validate JSON manifests and Unreal project descriptor
