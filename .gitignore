@@ -7,3 +7,9 @@
 /RIDGE_GIS/Data/WorldBuild/raw/
 /RIDGE_GIS/Data/WorldBuild/generated/
 /RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
+
+# Local Python and generated static validation output
+.venv/
+__pycache__/
+*.py[cod]
+/RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_static_validation.json
