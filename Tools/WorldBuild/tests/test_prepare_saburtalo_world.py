@@ -253,7 +253,7 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertIn("\n", query)
         self.assertIn('way["building"]', query)
         self.assertIn("(41.708,44.728,41.758,44.794)", query)
-        self.assertIn("out body center geom", query)
+        self.assertIn("out geom;", query)
 
     def test_feature_geometry_keeps_dem_elevation_samples(self) -> None:
         element = {
