@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: read
+  issues: write
+  pull-requests: write
 
 concurrency:
   group: ridge-saburtalo-gis-${{ github.ref }}
@@ -82,3 +84,63 @@ jobs:
             RIDGE_GIS/Data/QA/ridge_saburtalo_gis_artifact_manifest.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GIS build evidence to the related pull request
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          BUILD_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const fs = require('fs');
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const sha = context.sha;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const readJson = (path) => {
+              try { return JSON.parse(fs.readFileSync(path, 'utf8')); }
+              catch { return null; }
+            };
+            const build = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json');
+            const qa = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json');
+            const fmt = (obj) => obj ? JSON.stringify(obj, null, 2) : 'not produced';
+            const body = [
+              '<!-- RIDGE_SABURTALO_GIS_BUILD -->',
+              '## Saburtalo GIS package build',
+              '',
+              `Workflow status: **${process.env.BUILD_STATUS}**`,
+              `Commit: \`${sha}\``,
+              `Run: ${runUrl}`,
+              '',
+              '### OSM preparation',
+              build ? `- Package status: **${build.status}**\n- Snapshot timestamp: ${build.osm_snapshot_timestamp ?? 'not reported'}\n- Features: **${build.feature_count}**\n- Categories: \` ${JSON.stringify(build.category_counts)} \`` : 'GIS build report was not produced.',
+              '',
+              '### Independent package validation',
+              qa ? `- Validation: **${qa.status}**\n- Features: **${qa.feature_count}**\n- Errors: **${qa.errors?.length ?? 0}**\n- Warnings: **${qa.warnings?.length ?? 0}**` : 'Validation report was not produced.',
+              '',
+              '### Elevation limitation',
+              'This workflow currently builds the OSM vector package without a local DEM/DTM GeoTIFF. The package must therefore remain labelled as having no sampled elevations; it is not terrain-ready.',
+              '',
+              '### Artifact',
+              'Expected artifact: `ridge-saburtalo-gis-package` (OSM source cache, generated GeoJSON, validation reports and SHA-256 manifest).',
+              '',
+              'This is GIS data-package verification only; it does not perform UE 5.8 UBT/UHT, Editor import, Landscape, collision, NavMesh, HLOD or streaming validation.'
+            ].join('\n');
+            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner, repo, commit_sha: sha
+            });
+            for (const pull of pulls) {
+              const { data: comments } = await github.rest.issues.listComments({
+                owner, repo, issue_number: pull.number, per_page: 100
+              });
+              const existing = comments.find((item) => item.body?.includes('<!-- RIDGE_SABURTALO_GIS_BUILD -->'));
+              if (existing) {
+                await github.rest.issues.updateComment({
+                  owner, repo, comment_id: existing.id, body
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: pull.number, body
+                });
+              }
+            }
