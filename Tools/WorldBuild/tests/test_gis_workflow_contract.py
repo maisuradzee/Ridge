@@ -13,10 +13,10 @@ class SaburtaloGISWorkflowTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.source = WORKFLOW.read_text(encoding="utf-8")
 
-    def test_workflow_runs_for_worldbuild_pull_request_updates(self) -> None:
-        self.assertIn("pull_request:", self.source)
-        self.assertIn("codex/ridge-stage-5-multiplayer", self.source)
+    def test_large_overpass_fetch_is_manual_only(self) -> None:
         self.assertIn("workflow_dispatch:", self.source)
+        self.assertNotIn("\\n  pull_request:", self.source)
+        self.assertNotIn("\\n  push:", self.source)
 
     def test_workflow_fetches_a_fresh_overpass_snapshot(self) -> None:
         self.assertIn("prepare_saburtalo_world.py --refresh", self.source)
