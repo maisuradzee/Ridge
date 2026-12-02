@@ -28,6 +28,12 @@ class SaburtaloGISWorkflowTests(unittest.TestCase):
         self.assertIn("validate_world_package.py", self.source)
         self.assertIn("ridge_saburtalo_package_validation.json", self.source)
 
+    def test_import_extent_preflight_is_run_and_artifacted(self) -> None:
+        self.assertIn("analyze_saburtalo_import_extent.py", self.source)
+        self.assertIn("ridge_saburtalo_import_extent_preflight.json", self.source)
+        self.assertIn("package_local_bounds_m", self.source)
+        self.assertIn("occupied_feature_centroid_tiles_outside_aoi_grid", self.source)
+
     def test_artifact_contains_raw_source_derived_package_and_qa(self) -> None:
         for path in (
             "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json",
@@ -90,6 +96,8 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         self.assertIn("ridge-saburtalo-ue58-acceptance", self.source)
         self.assertIn("ridge_saburtalo_ue58_acceptance.json", self.source)
         self.assertIn("ridge_ue58_build_report.json", self.source)
+        self.assertIn("ridge_saburtalo_import_extent_preflight.json", self.source)
+        self.assertIn("import_extent_preflight_status", self.source)
 
 
 if __name__ == "__main__":
