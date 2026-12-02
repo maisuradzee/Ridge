@@ -38,7 +38,7 @@ jobs:
       - name: Refuse unexpected branch and validate isolated UE 5.8 runner
         shell: pwsh
         run: |
-          if ('\${{ github.ref }}' -ne 'refs/heads/codex/ridge-saburtalo-worldbuild') {
+          if ('${{ github.ref }}' -ne 'refs/heads/codex/ridge-saburtalo-worldbuild') {
             throw 'Run this acceptance workflow only from codex/ridge-saburtalo-worldbuild.'
           }
           if ([string]::IsNullOrWhiteSpace($env:RIDGE_UE_ROOT)) {
@@ -65,8 +65,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: ridge-saburtalo-gis-package
-          run-id: \${{ inputs.gis_workflow_run_id }}
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.gis_workflow_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           path: _gis_artifact
 
       - name: Install GIS validation dependencies and restore package files
@@ -138,7 +138,7 @@ jobs:
           Write-Host "Imported map: $($result.map)"
 
       - name: Run World Partition HLOD setup and proxy build
-        if: \${{ inputs.build_hlod }}
+        if: ${{ inputs.build_hlod }}
         shell: pwsh
         run: |
           & .\Tools\WorldBuild\Build-SaburtaloHLODs.ps1 -EngineRoot $env:RIDGE_UE_ROOT
@@ -169,7 +169,7 @@ jobs:
           $summary = [ordered]@{
             schema = 'ridge.saburtalo.ue58-acceptance.v1'
             generated_at_utc = [DateTime]::UtcNow.ToString('o')
-            gis_workflow_run_id = '\${{ inputs.gis_workflow_run_id }}'
+            gis_workflow_run_id = '${{ inputs.gis_workflow_run_id }}'
             engine_version = '5.8'
             native_build_status = if ($build) { $build.OverallStatus } else { 'NOT_RUN_OR_FAILED' }
             native_targets = if ($build) { $build.Targets } else { @() }
@@ -177,7 +177,7 @@ jobs:
             world_import_status = if ($import) { $import.status } else { 'NOT_RUN_OR_FAILED' }
             world_import_map = if ($import) { $import.map } else { $null }
             landscape_status = $landscapeStatus
-            hlod_commandlet_status = if ($hlod) { $hlod.status } elseif ('\${{ inputs.build_hlod }}' -eq 'true') { 'NOT_RUN_OR_FAILED' } else { 'NOT_REQUESTED' }
+            hlod_commandlet_status = if ($hlod) { $hlod.status } elseif ('${{ inputs.build_hlod }}' -eq 'true') { 'NOT_RUN_OR_FAILED' } else { 'NOT_REQUESTED' }
             collision_physics_runtime = 'NOT_RUN'
             navmesh_bake_runtime = 'NOT_RUN'
             world_partition_streaming_runtime = 'NOT_RUN'
