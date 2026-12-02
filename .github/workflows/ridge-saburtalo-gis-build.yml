@@ -1,9 +1,6 @@
 name: RIDGE Saburtalo GIS Data Package
 
 on:
-  pull_request:
-    branches:
-      - codex/ridge-stage-5-multiplayer
   workflow_dispatch:
 
 permissions:
