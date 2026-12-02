@@ -1,0 +1,84 @@
+name: RIDGE Saburtalo GIS Data Package
+
+on:
+  push:
+    branches:
+      - codex/ridge-saburtalo-worldbuild
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ridge-saburtalo-gis-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-gis-package:
+    name: Fetch OSM, build GeoJSON and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Tools/WorldBuild/requirements.txt
+
+      - name: Install GIS tooling
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r Tools/WorldBuild/requirements.txt
+
+      - name: Prepare Saburtalo OSM package
+        run: |
+          python Tools/WorldBuild/prepare_saburtalo_world.py --refresh
+
+      - name: Validate generated package
+        run: |
+          python Tools/WorldBuild/validate_world_package.py \
+            --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson \
+            --report RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json
+
+      - name: Produce reproducibility manifest
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          paths = [
+              Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json"),
+              Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson"),
+              Path("RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json"),
+              Path("RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json"),
+          ]
+          result = []
+          for path in paths:
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              result.append({"path": str(path), "size_bytes": path.stat().st_size, "sha256": digest})
+          Path("RIDGE_GIS/Data/QA/ridge_saburtalo_gis_artifact_manifest.json").write_text(
+              json.dumps({"schema":"ridge.saburtalo.gis-artifact-manifest.v1","files":result}, indent=2),
+              encoding="utf-8"
+          )
+          print(json.dumps(result, indent=2))
+          PY
+
+      - name: Upload GIS inputs, derived package and QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridge-saburtalo-gis-package
+          path: |
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
+            RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_gis_artifact_manifest.json
+          if-no-files-found: error
+          retention-days: 30
