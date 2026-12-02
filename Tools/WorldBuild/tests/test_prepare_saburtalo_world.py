@@ -237,6 +237,17 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertEqual(worldbuild.classify({"highway": "residential"}, False, False), "road")
         self.assertEqual(worldbuild.classify({"leisure": "park"}, False, True), "green")
 
+    def test_overpass_query_uses_geometry_without_redundant_center_output(self) -> None:
+        query = worldbuild.overpass_query(self.manifest["area_of_interest"])
+        self.assertIn("out geom;", query)
+        self.assertNotIn("out body center geom;", query)
+
+    def test_overpass_endpoint_fallbacks_include_current_global_mirrors(self) -> None:
+        self.assertIn("https://overpass.private.coffee/api/interpreter", worldbuild.OVERPASS_ENDPOINTS)
+        self.assertIn("https://maps.vk.com/osm/tools/overpass/api/interpreter", worldbuild.OVERPASS_ENDPOINTS)
+        self.assertIn("https://overpass-api.de/api/interpreter", worldbuild.OVERPASS_ENDPOINTS)
+        self.assertNotIn("https://overpass.kumi.systems/api/interpreter", worldbuild.OVERPASS_ENDPOINTS)
+
     def test_overpass_query_contains_whitespace_and_bounded_bbox(self) -> None:
         query = worldbuild.overpass_query(self.manifest["area_of_interest"])
         self.assertIn("\n", query)
