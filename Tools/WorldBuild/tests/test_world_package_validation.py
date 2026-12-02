@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -85,6 +87,18 @@ def valid_package():
 
 
 class WorldPackageValidationTests(unittest.TestCase):
+    def test_validator_cli_imports_mesh_helpers_when_run_as_script(self):
+        script = ROOT / "Tools/WorldBuild/validate_world_package.py"
+        completed = subprocess.run(
+            [sys.executable, str(script), "--help"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("Validate a generated Saburtalo GeoJSON package", completed.stdout)
+
     def test_invalid_geojson_coordinate_nesting_and_open_ring_fail(self):
         malformed_line = valid_package()
         malformed_line["features"][1]["geometry"]["coordinates"] = [44.7590, 41.7330]
