@@ -113,6 +113,12 @@ jobs:
           python Tools\WorldBuild\validate_world_package.py --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_package_validation_native.json
           if ($LASTEXITCODE -ne 0) { throw 'Native-machine GIS package validation failed.' }
 
+      - name: Analyze GIS extent and report AOI spillover before Editor import
+        shell: pwsh
+        run: |
+          python Tools\WorldBuild\analyze_saburtalo_import_extent.py --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_import_extent_preflight.json
+          if ($LASTEXITCODE -ne 0) { throw 'GIS import extent preflight failed.' }
+
       - name: Build RIDGE Game, Editor and Dedicated Server with UBT/UHT
         shell: pwsh
         run: |
@@ -163,6 +169,7 @@ jobs:
           $build = & $getJson (Join-Path $qa 'ridge_ue58_build_report.json')
           $import = & $getJson (Join-Path $qa 'ridge_saburtalo_worldbuild_report.json')
           $package = & $getJson (Join-Path $qa 'ridge_saburtalo_package_validation_native.json')
+          $extent = & $getJson (Join-Path $qa 'ridge_saburtalo_import_extent_preflight.json')
           $height = & $getJson 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json'
           $hlod = & $getJson 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
           $landscapeStatus = if ($height) { 'HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN' } else { 'NOT_RUN_NO_DEM_DTM' }
@@ -174,6 +181,10 @@ jobs:
             native_build_status = if ($build) { $build.OverallStatus } else { 'NOT_RUN_OR_FAILED' }
             native_targets = if ($build) { $build.Targets } else { @() }
             package_validation_status = if ($package) { $package.status } else { 'NOT_RUN_OR_FAILED' }
+            import_extent_preflight_status = if ($extent) { $extent.status } else { 'NOT_RUN_OR_FAILED' }
+            import_extent_local_bounds_m = if ($extent) { $extent.package_local_bounds_m } else { $null }
+            outside_aoi_vertex_count = if ($extent) { $extent.vertices_outside_aoi } else { $null }
+            centroid_tiles_outside_aoi_grid = if ($extent) { $extent.occupied_feature_centroid_tiles_outside_aoi_grid } else { $null }
             world_import_status = if ($import) { $import.status } else { 'NOT_RUN_OR_FAILED' }
             world_import_map = if ($import) { $import.map } else { $null }
             landscape_status = $landscapeStatus
@@ -201,6 +212,7 @@ jobs:
             RIDGE_GIS/Data/QA/ridge_ue58_build_report.json
             RIDGE_GIS/Data/QA/ue58_build_logs/*.log
             RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation_native.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_ue58_acceptance.json
             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png
@@ -231,7 +243,7 @@ jobs:
                 'Workflow run: ' + runUrl,
                 'GIS source workflow run: ' + (context.payload.inputs?.gis_workflow_run_id || 'see workflow inputs'),
                 '',
-                'Inspect artifact ridge-saburtalo-ue58-acceptance for UBT/UHT logs, Editor import report, optional HLOD commandlet evidence and the machine-readable acceptance summary.',
+                'Inspect artifact ridge-saburtalo-ue58-acceptance for UBT/UHT logs, GIS extent preflight, Editor import report, optional HLOD commandlet evidence and the machine-readable acceptance summary.',
                 '',
                 'The summary keeps Landscape import (unless a local DEM/DTM was configured), physics, NavMesh, runtime streaming, two-client networking and 500 CCU as separate gates.'
               ].join('\n');
