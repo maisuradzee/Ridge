@@ -1,0 +1,239 @@
+name: RIDGE Saburtalo UE 5.8 Native Build and Import
+
+on:
+  workflow_dispatch:
+    inputs:
+      gis_workflow_run_id:
+        description: GitHub Actions run ID that produced ridge-saburtalo-gis-package
+        required: true
+        type: string
+      build_hlod:
+        description: Run World Partition SetupHLODs and BuildHLODs after import
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: ridge-saburtalo-ue58-acceptance
+  cancel-in-progress: false
+
+jobs:
+  native-build-and-import:
+    name: UE 5.8 Game + Editor + Server, GIS import and optional HLOD
+    runs-on: [self-hosted, Windows, X64, ridge-ue58]
+    timeout-minutes: 240
+    steps:
+      - name: Checkout trusted RIDGE WorldBuild branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+
+      - name: Refuse unexpected branch and validate isolated UE 5.8 runner
+        shell: pwsh
+        run: |
+          if ('\${{ github.ref }}' -ne 'refs/heads/codex/ridge-saburtalo-worldbuild') {
+            throw 'Run this acceptance workflow only from codex/ridge-saburtalo-worldbuild.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:RIDGE_UE_ROOT)) {
+            throw 'RIDGE_UE_ROOT must be configured on the isolated ridge-ue58 runner.'
+          }
+          $engineRoot = (Resolve-Path -LiteralPath $env:RIDGE_UE_ROOT).Path
+          $versionFile = Join-Path $engineRoot 'Engine\Build\Build.version'
+          $editorCmd = Join-Path $engineRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+          if (!(Test-Path -LiteralPath $versionFile -PathType Leaf)) { throw 'Unreal Build.version was not found.' }
+          if (!(Test-Path -LiteralPath $editorCmd -PathType Leaf)) { throw 'UnrealEditor-Cmd.exe was not found.' }
+          $version = Get-Content -LiteralPath $versionFile -Raw | ConvertFrom-Json
+          if ([int]$version.MajorVersion -ne 5 -or [int]$version.MinorVersion -ne 8) {
+            throw "Expected UE 5.8; found $($version.MajorVersion).$($version.MinorVersion)."
+          }
+          $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (!(Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw 'Visual Studio vswhere.exe not found.' }
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ([string]::IsNullOrWhiteSpace($vs)) { throw 'Visual Studio C++ x64 build tools are not installed.' }
+          Write-Host "UE $($version.MajorVersion).$($version.MinorVersion).$($version.PatchVersion)"
+          Write-Host "Visual Studio: $vs"
+          Write-Host "UE root: $engineRoot"
+
+      - name: Download validated OSM GIS artifact from the selected workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: ridge-saburtalo-gis-package
+          run-id: \${{ inputs.gis_workflow_run_id }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          path: _gis_artifact
+
+      - name: Install GIS validation dependencies and restore package files
+        shell: pwsh
+        run: |
+          python -m pip install -r Tools\WorldBuild\requirements.txt
+          $files = Get-ChildItem -LiteralPath '_gis_artifact' -File -Recurse
+          $mapping = @{
+            'saburtalo_overpass.json' = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json'
+            'saburtalo_world.geojson' = 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson'
+            'ridge_saburtalo_worldbuild_report.json' = 'RIDGE_GIS\Data\QA\ridge_saburtalo_worldbuild_report.json'
+            'ridge_saburtalo_package_validation.json' = 'RIDGE_GIS\Data\QA\ridge_saburtalo_package_validation.json'
+            'ridge_saburtalo_gis_artifact_manifest.json' = 'RIDGE_GIS\Data\QA\ridge_saburtalo_gis_artifact_manifest.json'
+          }
+          foreach ($name in $mapping.Keys) {
+            $source = $files | Where-Object { $_.Name -eq $name } | Select-Object -First 1
+            if (!$source) { throw "GIS artifact is missing required file: $name" }
+            $destination = Join-Path $PWD $mapping[$name]
+            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+            Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
+          }
+
+      - name: Optionally resample configured local DEM or DTM
+        shell: pwsh
+        run: |
+          $dem = $env:RIDGE_SABURTALO_DEM
+          if ([string]::IsNullOrWhiteSpace($dem)) {
+            Write-Host 'No RIDGE_SABURTALO_DEM configured; retain explicit no-elevation GIS package. Landscape is NOT_RUN.'
+            exit 0
+          }
+          if (!(Test-Path -LiteralPath $dem -PathType Leaf)) { throw "Configured DEM/DTM file not found: $dem" }
+          $model = $env:RIDGE_SABURTALO_ELEVATION_MODEL
+          if ($model -notin @('DSM','DTM')) { throw 'Set RIDGE_SABURTALO_ELEVATION_MODEL to DSM or DTM; no silent source-type inference is allowed.' }
+          $raw = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json'
+          $package = 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson'
+          python Tools\WorldBuild\prepare_saburtalo_world.py --raw $raw --output $package --dem $dem --elevation-model $model
+          if ($LASTEXITCODE -ne 0) { throw 'GIS elevation sampling failed.' }
+          python Tools\WorldBuild\build_saburtalo_heightmap.py --dem $dem --surface-model-kind $model
+          if ($LASTEXITCODE -ne 0) { throw 'Landscape heightmap generation failed.' }
+
+      - name: Revalidate package on the native build machine
+        shell: pwsh
+        run: |
+          python Tools\WorldBuild\validate_world_package.py --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_package_validation_native.json
+          if ($LASTEXITCODE -ne 0) { throw 'Native-machine GIS package validation failed.' }
+
+      - name: Build RIDGE Game, Editor and Dedicated Server with UBT/UHT
+        shell: pwsh
+        run: |
+          & .\Tools\BotLab\Run-UE58BotLabBuild.ps1 -UnrealRoot $env:RIDGE_UE_ROOT -BuildDedicatedServer
+          if ($LASTEXITCODE -ne 0) { throw "UE 5.8 Game/Editor/Server build failed with exit code $LASTEXITCODE." }
+
+      - name: Import Saburtalo World Partition map through the full UE Editor
+        shell: pwsh
+        run: |
+          $editorCmd = Join-Path $env:RIDGE_UE_ROOT 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+          $projectFile = Join-Path $PWD 'RIDGE.uproject'
+          $scriptFile = Join-Path $PWD 'Content\Python\ridge_import_saburtalo.py'
+          $launchArgs = @($projectFile, "-ExecutePythonScript=$scriptFile", '-unattended', '-nop4', '-nosplash')
+          & $editorCmd @launchArgs
+          if ($LASTEXITCODE -ne 0) { throw "Saburtalo Editor import failed with exit code $LASTEXITCODE." }
+          $report = Join-Path $PWD 'RIDGE_GIS\Data\QA\ridge_saburtalo_worldbuild_report.json'
+          if (!(Test-Path -LiteralPath $report -PathType Leaf)) { throw 'Unreal Editor import did not produce its QA report.' }
+          $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+          if ($result.status -ne 'PROCEDURAL_MESH_GREYBOX_IMPORTED') {
+            throw "Unexpected WorldBuild import status: $($result.status)"
+          }
+          Write-Host "Saburtalo import status: $($result.status)"
+          Write-Host "Imported map: $($result.map)"
+
+      - name: Run World Partition HLOD setup and proxy build
+        if: \${{ inputs.build_hlod }}
+        shell: pwsh
+        run: |
+          & .\Tools\WorldBuild\Build-SaburtaloHLODs.ps1 -EngineRoot $env:RIDGE_UE_ROOT
+          if ($LASTEXITCODE -ne 0) { throw "UE 5.8 HLOD commandlets failed with exit code $LASTEXITCODE." }
+          $markerPath = 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
+          @{ status = 'COMMANDLETS_PASS_PENDING_VISUAL_STREAMING_QA'; built_at_utc = [DateTime]::UtcNow.ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath $markerPath -Encoding UTF8
+
+      - name: Write machine-readable acceptance summary
+        if: always()
+        shell: pwsh
+        run: |
+          $qa = 'RIDGE_GIS\Data\QA'
+          New-Item -ItemType Directory -Path $qa -Force | Out-Null
+          $getJson = {
+            param([string]$path)
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+              try { return (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json) } catch {}
+            }
+            return $null
+          }
+          $build = & $getJson (Join-Path $qa 'ridge_ue58_build_report.json')
+          $import = & $getJson (Join-Path $qa 'ridge_saburtalo_worldbuild_report.json')
+          $package = & $getJson (Join-Path $qa 'ridge_saburtalo_package_validation_native.json')
+          $height = & $getJson 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json'
+          $hlod = & $getJson 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
+          $landscapeStatus = if ($height) { 'HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN' } else { 'NOT_RUN_NO_DEM_DTM' }
+          $summary = [ordered]@{
+            schema = 'ridge.saburtalo.ue58-acceptance.v1'
+            generated_at_utc = [DateTime]::UtcNow.ToString('o')
+            gis_workflow_run_id = '\${{ inputs.gis_workflow_run_id }}'
+            engine_version = '5.8'
+            native_build_status = if ($build) { $build.OverallStatus } else { 'NOT_RUN_OR_FAILED' }
+            native_targets = if ($build) { $build.Targets } else { @() }
+            package_validation_status = if ($package) { $package.status } else { 'NOT_RUN_OR_FAILED' }
+            world_import_status = if ($import) { $import.status } else { 'NOT_RUN_OR_FAILED' }
+            world_import_map = if ($import) { $import.map } else { $null }
+            landscape_status = $landscapeStatus
+            hlod_commandlet_status = if ($hlod) { $hlod.status } elseif ('\${{ inputs.build_hlod }}' -eq 'true') { 'NOT_RUN_OR_FAILED' } else { 'NOT_REQUESTED' }
+            collision_physics_runtime = 'NOT_RUN'
+            navmesh_bake_runtime = 'NOT_RUN'
+            world_partition_streaming_runtime = 'NOT_RUN'
+            two_client_dedicated_server_runtime = 'NOT_RUN'
+            players_500_ccu_runtime = 'NOT_RUN'
+            warnings = @(
+              'No DEM/DTM was configured unless a source GeoTIFF was supplied to the isolated Windows runner.',
+              'Landscape heightmap generation is not equivalent to Landscape import.',
+              'HLOD commandlet completion is not equivalent to visual proxy/streaming acceptance.'
+            )
+          }
+          $summary | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $qa 'ridge_saburtalo_ue58_acceptance.json') -Encoding UTF8
+          $summary | ConvertTo-Json -Depth 10 | Write-Host
+
+      - name: Upload native build, map import and HLOD evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridge-saburtalo-ue58-acceptance
+          path: |
+            RIDGE_GIS/Data/QA/ridge_ue58_build_report.json
+            RIDGE_GIS/Data/QA/ue58_build_logs/*.log
+            RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation_native.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_ue58_acceptance.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json
+            Content/Maps/Saburtalo_Blockout/SB_Blockout_01.umap
+            Content/WorldPartition/HLODLayers/HLOD_Saburtalo_Simplified.uasset
+            Saved/Logs/RIDGE_HLOD/*.log
+            Saved/Logs/RIDGE_HLOD/hlod_commandlets_success.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish native acceptance evidence to the related PR
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner, repo, commit_sha: context.sha
+            });
+            const runUrl = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + context.runId;
+            for (const pull of pulls) {
+              const body = [
+                '<!-- RIDGE_SABURTALO_UE58_ACCEPTANCE -->',
+                '## Saburtalo UE 5.8 native acceptance',
+                '',
+                'Workflow run: ' + runUrl,
+                'GIS source workflow run: ' + (context.payload.inputs?.gis_workflow_run_id || 'see workflow inputs'),
+                '',
+                'Inspect artifact ridge-saburtalo-ue58-acceptance for UBT/UHT logs, Editor import report, optional HLOD commandlet evidence and the machine-readable acceptance summary.',
+                '',
+                'The summary keeps Landscape import (unless a local DEM/DTM was configured), physics, NavMesh, runtime streaming, two-client networking and 500 CCU as separate gates.'
+              ].join('\n');
+              await github.rest.issues.createComment({ owner, repo, issue_number: pull.number, body });
+            }
