@@ -54,6 +54,10 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             for item in report["checks_detail"]
         ))
         self.assertTrue(any(
+            item["id"] == "editor_scripting_utilities_editor_plugin" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+        self.assertTrue(any(
             item["id"] == "world_partition_hlod_runner_preflight" and item["status"] == "PASS"
             for item in report["checks_detail"]
         ))
