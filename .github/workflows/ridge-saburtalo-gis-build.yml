@@ -45,6 +45,12 @@ jobs:
             --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson \
             --report RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json
 
+      - name: Analyze geometry extent before Unreal import
+        run: |
+          python Tools/WorldBuild/analyze_saburtalo_import_extent.py \
+            --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson \
+            --report RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
+
       - name: Produce reproducibility manifest
         shell: bash
         run: |
@@ -57,6 +63,7 @@ jobs:
               Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson"),
               Path("RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json"),
               Path("RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json"),
+              Path("RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json"),
           ]
           result = []
           for path in paths:
@@ -78,6 +85,7 @@ jobs:
             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
             RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_gis_artifact_manifest.json
           if-no-files-found: error
           retention-days: 30
@@ -100,7 +108,7 @@ jobs:
             };
             const build = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json');
             const qa = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json');
-            const fmt = (obj) => obj ? JSON.stringify(obj, null, 2) : 'not produced';
+            const extent = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json');
             const body = [
               '<!-- RIDGE_SABURTALO_GIS_BUILD -->',
               '## Saburtalo GIS package build',
@@ -114,6 +122,9 @@ jobs:
               '',
               '### Independent package validation',
               qa ? `- Validation: **${qa.status}**\n- Features: **${qa.feature_count}**\n- Errors: **${qa.errors?.length ?? 0}**\n- Warnings: **${qa.warnings?.length ?? 0}**` : 'Validation report was not produced.',
+              '',
+              '### Import extent preflight',
+              extent ? `- Extent status: **${extent.status}**\n- Local bounds: \`${JSON.stringify(extent.package_local_bounds_m)}\`\n- Outside-AOI vertices: **${extent.vertices_outside_aoi ?? 'not reported'}**\n- Centroid tiles outside AOI grid: **${extent.occupied_feature_centroid_tiles_outside_aoi_grid ?? 'not reported'}**\n- Warnings: **${extent.warnings?.length ?? 0}**` : 'Import extent preflight was not produced.',
               '',
               '### Elevation limitation',
               'This workflow currently builds the OSM vector package without a local DEM/DTM GeoTIFF. The package must therefore remain labelled as having no sampled elevations; it is not terrain-ready.',
