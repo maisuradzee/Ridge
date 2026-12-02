@@ -1,0 +1,94 @@
+# RIDGE — Saburtalo WorldBuild და gameplay სისტემების შესრულების სტატუსი
+
+**სამიზნე:** Unreal Engine 5.8 · Saburtalo, Tbilisi · PC first · 500 საერთო CCU  
+**სტატუსი:** source foundation გაფართოებულია; native UE/runtime gate კვლავ სავალდებულოა.  
+**პოლიტიკა:** Dedicated Server არის gameplay state-ის ავტორიტეტი; PostgreSQL არის durable state-ის ავტორიტეტი; client მხოლოდ input/request-ს აგზავნის.
+
+## შესრულების რიგი
+
+### A. GIS პაკეტი → UE 5.8 native build → Saburtalo import
+
+| სამუშაო | კოდი/საფუძველი | დასრულების მტკიცებულება |
+|---|---|---|
+| Saburtalo GIS | OSM/Overpass ingest, EPSG:32638, attribution, DEM/DTM metadata, strict GeoJSON validator | generated package QA PASS |
+| UE 5.8 targets | Game/Editor/Server target files და manual Windows build workflow | UBT + UHT სამი target-ისთვის |
+| Saburtalo import | 256m World Partition mesh clipping, staged import, QA report, PlayerStart fallback | Editor-ის მიერ შენახული map და import report |
+
+**მიმდინარე საზღვარი:** GIS პაკეტის რეალური GeoJSON/DEM ფაილები რეპოზიტორიაში ჩადებული არ არის. მათი გენერაცია მოითხოვს GIS fetch-სა და ადგილობრივ DEM/DTM raster-ს. ამ სამუშაო სივრცეში Windows UE 5.8 toolchain და Editor არ არის ხელმისაწვდომი; შესაბამისად native build/import შედეგი PASS-ად არ ფიქსირდება.
+
+### B. Landscape → Collision/NavMesh → HLOD → World Partition streaming
+
+| სამუშაო | არსებული საფუძველი | აუცილებელი runtime შემოწმება |
+|---|---|---|
+| Landscape | 16-bit heightmap tool; N vertices = N−1 intervals alignment; DSM/DTM metadata | UE Landscape import row-orientation, XY/Z transform და road/building alignment |
+| Collision | Procedural mesh actor-ის surface-level collision policy | pawn/vehicle traces, edge seams, bridge/road collision და physics |
+| NavMesh | navigation-affecting surfaces ცალკე არის განსაზღვრული | Recast bake, pedestrian route coverage, inaccessible cells და runtime rebuild |
+| HLOD | simplified HLOD layer, source assignment და UE commandlet runner | რეალურად შექმნილი proxy assets, material/bridge continuity, draw calls |
+| Streaming | 256m cell/tile authoring plan | PIE/packaged build traversal, load/unload transitions, memory/CPU spikes და HLOD swap |
+
+HLOD source assignment ან static runner test არ ნიშნავს, რომ UE-მ proxy-ები შექმნა. ამ gate-ს მხოლოდ UE 5.8 commandlet log + generated HLOD assets + streaming ვიზუალური QA ხურავს.
+
+### C. ქალაქის ვიზუალური ოპტიმიზაცია
+
+პრიორიტეტი:
+1. Static geometry batching და HLOD-ის რეალური proxy generation.
+2. განმეორებადი ფანჯრები, ქუჩის ავეჯი, ხეები და ნიშნები — instancing/ISM-HISM; per-prop Actor-ების რაოდენობის შემცირება.
+3. Material instance-ები და texture atlases facade-ისთვის.
+4. 0–150m მაღალი დეტალი; 150–600m გამარტივებული ფასადი; 600m+ HLOD silhouette.
+5. Dynamic lights, shadows, reflection და foliage density-ის budget-ები; profiling Windows Development build-ზე.
+6. Collision simplification — gameplay-critical surfaces only; distant HLOD collision გამორთული.
+
+## Gameplay-ის საერთო საფუძველი
+
+### Player და Interaction
+
+ამ commit-ში ემატება:
+- URidgeInteractableInterface — საერთო BlueprintNativeEvent contract.
+- ARidgeInteractableActor — replicated availability, query-only interaction bounds და server-only ReceiveInteraction.
+- URidgeInteractionComponent — კლიენტზე target selection, Dedicated Server-ზე range + line-of-sight + permission re-check, cooldown.
+- ARidgeCharacter-ის Interact input — კომპონენტს უკავშირდება.
+
+ეს არის interaction dispatch foundation. კონკრეტული Blueprint child/actor-ები — door, job board, NPC, property entrance, vehicle door, shop — დამატებით უნდა შეიქმნას და backend domain action-ებს დაუკავშირდეს.
+
+### Player persistence და multiplayer
+
+არსებული Stage 5 საფუძველი მოიცავს:
+- ARidgeCharacter movement replication-ს, server-owned sprint state/stamina-ს;
+- ARidgePlayerState public ID replication-ს და verified backend identity-ს server-only შენახვას;
+- ARidgeGameMode Dedicated Server registration/heartbeat-ს და PreLoginAsync join-ticket enforcement-ს;
+- OIDC session gateway, one-time join ticket, per-instance server credentials;
+- PostgreSQL shard/session registry და backend session lease lifecycle.
+
+დასამტკიცებელია: UE 5.8 UBT/UHT, Dedicated Server, ორი-client PIE, reconnect, network encryption და cross-shard transfer. 500 API virtual-user smoke არ არის 500 Unreal connection.
+
+## Domain gameplay — რას ვთვლით რეალურ იმპლემენტაციად
+
+| სისტემა | ამჟამინდელი საფუძველი | შემდეგი runtime/backend მიწოდება |
+|---|---|---|
+| Economy | PostgreSQL double-entry ledger, wallet/job reward, idempotency; BotLab transfer/rollback model | server-validated purchase/trade endpoints, debit/credit transaction, audit, anti-replay |
+| Jobs | delivery job accept/checkpoint/complete backend path; reward proof + transaction | job boards, templates, NPC assignment, cancellation/failure, broader job families |
+| Property | BotLab-only ownership/tenant/access/lock scenarios | persisted property registry, purchase/rent/tenant/access transactions, server proximity |
+| Vehicles | BotLab-only ownership/seat/enter/exit invariants | persisted garage/ownership, spawn registry, server physics/seat/driver authority, traffic |
+| Inventory/crafting | BotLab-only capacity/transfer/consume/craft tests | persisted item stacks, weight/capacity, recipes/stations, trade transaction |
+| NPC/AI | BotLab synthetic behavior/action catalog | UE AIController/Behavior Tree/EQS, perception, schedules, server AI budgets, persistence |
+| Public transport | BotLab boarding/capacity contracts; OSM stops in GIS | route/timetable/schedule actors, tickets, seat/capacity authority |
+| Business/economy world | BotLab covers wallet and service interactions; no full live ownership simulation | business ownership, stock, tax, payroll, supply, treasury and audit |
+| Utilities/law/municipal | BotLab contract models; no full UE live simulation | network/service state, bills, taxation, public budget, permits, fines and appeals |
+
+BotLab InteractionContractLab არის იზოლირებული synthetic QA world; ის არ უკავშირდება production DB-ს და არ ითვლება live property, vehicle ან economy implementation-ად.
+
+## Acceptance gates — no false green
+
+1. GIS-ready: package validator PASS ან reviewed PASS_WITH_WARNINGS; ODbL/DEM attribution თანდართულია.
+2. Native-build-ready: UE 5.8 Game + Editor + Dedicated Server UBT/UHT PASS; per-target logs და JSON report შენახულია.
+3. World-import-ready: Editor importer დასრულდა, map შეინახა, no out-of-tile geometry, PlayerStart და QA report ვალიდურია.
+4. Terrain-ready: Landscape transform და raster row orientation ვიზუალურად დადასტურებულია.
+5. Physics-ready: collision traces/vehicle routes/bridge seams და NavMesh coverage გაიარა.
+6. HLOD-ready: SetupHLODs + BuildHLODs დასრულდა და proxy assets შეიქმნა; შემდეგ PIE/packaged transition QA.
+7. Gameplay-ready: Player interaction server checks-ს გადის; unauthorized/out-of-range/replay requests უარყოფილია; durable changes transactionally ინახება.
+8. Multiplayer-ready: two-client Dedicated Server smoke, reconnect, packet-loss scenarios; 25→50→100 measured per shard.
+9. 500-CCU-ready: shard fleet-ზე 500 რეალური UE connection, soak/failover/transfer, CPU/RAM/tick/bandwidth profiling და zero duplicate durable rewards.
+
+## ამ ცვლილების შემოწმება
+
+GitHub Actions ამოწმებს Python GIS tests-ს და C++ interaction source contracts-ს. ეს CI არ ასრულებს Unreal Header Tool-ს, UBT-ს, Editor-ს, Landscape/HLOD/NavMesh bake-ს ან live network runtime-ს. RidgeInteractableActor-ის Blueprint events არის extension points და არა დასრულებული economy/property/vehicle backends.
