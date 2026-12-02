@@ -161,3 +161,14 @@ Source-quality notes:
 The GIS workflow is now **manual-dispatch only**. It must not fetch a new city-wide snapshot on every PR commit, because public Overpass instances have finite capacity and may return 429/502/504 during high load. The successful snapshot and artifact remain available until **2027-01-01**. New snapshots should be requested only when needed, and at most one fetch should be active at a time.
 
 A subsequent retry on 2026-12-02 received 504/504/502 from the three public mirrors. This is a service availability result, not a GeoJSON validation failure; it does not invalidate the earlier successful artifact.
+
+## უახლესი GIS artifact და import extent preflight — 2026-12-02
+
+- რეალური OSM GIS workflow run: 46845526749 — SUCCESS.
+- ჩამოტვირთული artifact-ის SHA-256 GitHub digest-ს დაემთხვა; შიდა reproducibility manifest-ის ყველა hash დადასტურდა.
+- GIS package: 45,808 features / 45,808 unique OSM identities; independent validation: PASS_WITH_WARNINGS / 0 errors.
+- დამატებულია Tools/WorldBuild/analyze_saburtalo_import_extent.py და შესაბამისი regression tests.
+- უახლესი WorldBuild CI run 46851512743: **52/52 static checks PASS**, **87/87 Python tests PASS**.
+- Import extent preflight: REVIEW_REQUIRED — წყაროს გეომეტრია სცდება gameplay AOI-ს. სრული დეტალები და მომზადებული import payload აღწერილია docs/66_SABURTALO_WORLD_BUILD_GE.md-ში.
+
+ეს შედეგი არ ცვლის native UE 5.8 build/import gate-ს. DEM/DTM ჯერ არ არის მიბმული; ამიტომ Landscape, collision/physics, NavMesh, HLOD proxy generation, World Partition streaming და dedicated server runtime კვლავ NOT_RUN.
