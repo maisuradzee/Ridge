@@ -134,3 +134,30 @@ Copernicus GLO-30 არის დაახლოებით 30m Digital Surfac
 - [ ] Elevation metadata remains explicit; no fake DTM/DSM labels
 - [ ] UE 5.8 Game/Editor/Server UBT/UHT report PASS
 - [ ] Editor import saves the World Partition map and QA report
+
+## რეალური GIS პაკეტის პირველი წარმატებული აგება — 2026-12-02
+
+GitHub Actions run **46845526749** (ridge-saburtalo-gis-package) წარმატებით:
+- ჩამოტვირთა OpenStreetMap/Overpass snapshot timestamp-ით `2026-12-02T08:56:06Z`;
+- შექმნა EPSG:32638 Saburtalo GeoJSON FeatureCollection;
+- დაამუშავა **45,808 feature**, ყველა **45,808 უნიკალური OSM identity**-ით;
+- independent validator: **PASS_WITH_WARNINGS**, **0 errors**;
+- artifact ZIP digest: `f7418c269541eff9ffee8ff18f80eb9063e02ce4eb5011aed1d8cd14b8793a27`;
+- workflow evidence: https://github.com/maisuradzee/Ridge/actions/runs/46845526749.
+
+Category counts:
+- buildings 15,035; roads 14,746; POIs 12,967;
+- green 1,943; trees 803; rail 224; waterways 73; water polygons 17.
+
+Source-quality notes:
+- 1,807 mapped entrance nodes; 1,669 attached to building footprints; 138 unmatched.
+- Only 82 buildings had explicit OSM heights; other heights are floor-count-derived or estimated.
+- Only 159 roads had explicit width tags; other widths are lane-derived or class estimates.
+
+**Terrain remains a separate blocked gate:** the OSM vector package has zero elevation samples and correctly records `surface_model_kind=not_available`. No Landscape-ready heightmap was produced. Supply a verified DSM/DTM GeoTIFF; prefer bare-earth DTM for final ground placement.
+
+### Public Overpass service policy
+
+The GIS workflow is now **manual-dispatch only**. It must not fetch a new city-wide snapshot on every PR commit, because public Overpass instances have finite capacity and may return 429/502/504 during high load. The successful snapshot and artifact remain available until **2027-01-01**. New snapshots should be requested only when needed, and at most one fetch should be active at a time.
+
+A subsequent retry on 2026-12-02 received 504/504/502 from the three public mirrors. This is a service availability result, not a GeoJSON validation failure; it does not invalidate the earlier successful artifact.
