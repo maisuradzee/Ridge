@@ -92,3 +92,15 @@ BotLab InteractionContractLab არის იზოლირებული syn
 ## ამ ცვლილების შემოწმება
 
 GitHub Actions ამოწმებს Python GIS tests-ს და C++ interaction source contracts-ს. ეს CI არ ასრულებს Unreal Header Tool-ს, UBT-ს, Editor-ს, Landscape/HLOD/NavMesh bake-ს ან live network runtime-ს. RidgeInteractableActor-ის Blueprint events არის extension points და არა დასრულებული economy/property/vehicle backends.
+
+
+## CI მტკიცებულება — 2026-12-02
+
+Branch head-ის source/GIS preflight დასრულდა წარმატებით:
+- Workflow: https://github.com/maisuradzee/Ridge/actions/runs/46837934546
+- WorldBuild static validator: **51/51 PASS**
+- WorldBuild Python test suite: **67/67 PASS**
+- Interaction foundation-ის ახალი source-contract ტესტები: **6/6 PASS**
+- JSON/project descriptor validation და Python/editor scripts syntax: PASS
+
+ეს CI ადასტურებს Python/GIS tooling-ს, project metadata-ს და C++ interaction source contracts-ს. ის არ უშვებს UnrealBuildTool/UHT-ს და არ ასრულებს Editor import-ს, Landscape/HLOD/NavMesh bake-ს, PIE-ს ან Dedicated Server runtime-ს. შესაბამისად native/runtime gates ღიად რჩება.
