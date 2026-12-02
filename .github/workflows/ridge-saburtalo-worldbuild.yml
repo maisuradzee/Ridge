@@ -37,6 +37,9 @@ jobs:
             Tools/WorldBuild/analyze_saburtalo_import_extent.py \
             Content/Python/ridge_import_saburtalo.py
 
+      - name: Install coordinate transform dependency for extent analysis
+        run: python -m pip install "pyproj>=3.6,<4"
+
       - name: Validate JSON manifests and Unreal project descriptor
         run: |
           python - <<'PY'
