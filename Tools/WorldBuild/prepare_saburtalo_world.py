@@ -20,8 +20,10 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_DEFAULT = ROOT / "Tools" / "WorldBuild" / "saburtalo_world_manifest.json"
 OVERPASS_ENDPOINTS = (
+    # Global public instances listed by the OpenStreetMap Overpass service directory.
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.vk.com/osm/tools/overpass/api/interpreter",
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
 )
 USER_AGENT = "RIDGE-Saburtalo-WorldBuild/0.1 (https://github.com/maisuradzee/Ridge)"
 ROAD_WIDTHS = {
@@ -199,7 +201,7 @@ def overpass_query(bbox: dict[str, float]) -> str:
         f'node["railway"="station"]{box};',
         f'node["natural"="tree"]{box};',
     ]
-    return "[out:json][timeout:180];\n(\n" + "\n".join(selectors) + "\n);\nout body center geom;"
+    return "[out:json][timeout:180];\n(\n" + "\n".join(selectors) + "\n);\nout geom;"
 
 
 def fetch_overpass(query: str) -> dict[str, Any]:
@@ -217,15 +219,24 @@ def fetch_overpass(query: str) -> dict[str, Any]:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=240) as response:
+            # The Overpass QL timeout is 180 seconds; keep a small client-side
+            # margin for serialization and transfer of the full geometry result.
+            with urllib.request.urlopen(request, timeout=210) as response:
                 payload = response.read()
             result = json.loads(payload.decode("utf-8"))
             if not isinstance(result.get("elements"), list):
                 raise ValueError("Overpass response does not contain an elements array")
             return result
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+        except urllib.error.HTTPError as exc:
+            errors.append(f"{endpoint}: HTTP {exc.code}: {exc.reason}")
+            # Public instances ask clients to pause after rate-limit responses.
+            if exc.code in {406, 429}:
+                time.sleep(30.0)
+            else:
+                time.sleep(3.0)
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
             errors.append(f"{endpoint}: {exc}")
-            time.sleep(1.5)
+            time.sleep(3.0)
     raise RuntimeError("All Overpass endpoints failed:\n" + "\n".join(errors))
 
 
