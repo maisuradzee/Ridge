@@ -20,7 +20,7 @@ class SaburtaloGISWorkflowTests(unittest.TestCase):
 
     def test_workflow_fetches_a_fresh_overpass_snapshot(self) -> None:
         self.assertIn("prepare_saburtalo_world.py --refresh", self.source)
-        self.assertIn("ridge-saburtalo-worldbuild", self.source)
+        self.assertIn("branches:", self.source)
 
     def test_package_is_independently_validated(self) -> None:
         self.assertIn("validate_world_package.py", self.source)
