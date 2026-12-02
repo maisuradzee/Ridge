@@ -105,3 +105,34 @@ HLOD readiness is split into separate gates:
 3. Visual/runtime QA — inspect HLOD proxies for missing materials, silhouette gaps, broken bridges/roads and pop-in; then test streaming transitions in PIE and a packaged build.
 
 The automated GitHub checks validate source wiring and the commandlet runner only. They do not generate HLOD proxy assets, verify the HLOD builder's support for the generated ProceduralMesh components, measure draw calls, or confirm streaming transitions. Keep the WorldBuild PR in Draft until these UE 5.8 checks pass.
+
+## GIS artifact-ის დამოუკიდებელი შემოწმება და import extent — 2026-12-02
+
+GIS workflow run 46845526749-ის არტეფაქტი ცალკე ჩამოიტვირთა და შემოწმდა:
+- არტეფაქტის ZIP SHA-256 ემთხვევა GitHub-ის გამოქვეყნებულ digest-ს: f7418c269541eff9ffee8ff18f80eb9063e02ce4eb5011aed1d8cd14b8793a27.
+- ZIP-ის შიგნით არსებული ოთხი მონაცემთა/QA ფაილის SHA-256 ყველა ემთხვევა საკუთარ reproducibility manifest-ს.
+- GeoJSON: **45,808 features**, **45,808 უნიკალური OSM identity**, **240,339 local geometry vertices**.
+- დამოუკიდებელი package validator: **PASS_WITH_WARNINGS**, **0 errors**. ერთადერთი ვალიდატორის გაფრთხილება: elevation sample-ები არ არის.
+- კატეგორიები: 15,035 შენობა; 14,746 გზა; 12,967 POI; 1,943 green area; 803 ხე; 224 rail; 73 waterway; 17 water polygon.
+- შენობების height წყარო: 82 პირდაპირი OSM height, 4,792 level-based estimate, 10,161 generic estimate. გზების width: 159 explicit OSM width, 1,635 lane-based estimate, 12,952 highway-class estimate.
+- 1,807 mapped entrance node-იდან 1,669 შენობას მიება, 138 unmatched დარჩა.
+
+### AOI extent-ის აღმოჩენა
+
+Manifest-ის AOI EPSG:32638-ზე დაახლოებით X **−2,753.1…+2,751.0 მ**, Y **−2,782.7…+2,783.7 მ** ადგილობრივ ფარგლებშია. მიღებული OSM geometries კი X **−8,937.5…+9,134.7 მ**, Y **−5,317.8…+6,602.8 მ**-მდე ვრცელდება. ეს გამოწვეულია Overpass-ის მიერ AOI-ს გადამკვეთი OSM way-ების სრული გეომეტრიის დაბრუნებით; მათ შორის არის რამდენიმე კილომეტრიანი road/rail/waterway.
+
+Feature-centre-ის შეფასებით:
+- 484 tile-იანი 256 მ AOI grid;
+- 534 occupied feature-centroid tile;
+- მათგან 57 tile key AOI grid-ის გარეთ;
+- 294 feature center AOI-ს გარეთ;
+- 5,671/240,339 geometry vertex (2.36%) AOI-ს გარეთ;
+- 16 feature-ს 2 კმ-ზე მეტი bounding-box span აქვს.
+
+ეს რიცხვები **არ არის** importer-ის რეალური triangle-tile count; ისინი წყაროს გეომეტრიის წინასწარი სივრცითი შეფასებაა. Importer 256 მ უჯრედებში სამკუთხედებს ჭრის, მაგრამ წყაროს ხაზებს authoring AOI-ს საზღვარზე არ ჭრის. შესაბამისად რუკის რეალური bounds შეიძლება 5.5 კმ AOI-ზე მეტი იყოს. საბოლოო World Partition streaming/performance QA-მ ეს გარე კორიდორები ცალკე უნდა შეაფასოს. შემდეგი სწორი გაუმჯობესებაა AOI+buffer clipping policy-ის განხილვა, ისე რომ გზების უწყვეტობა და მნიშვნელოვანი სატრანსპორტო კავშირები არ დაიკარგოს.
+
+### Import extent preflight-ის ავტომატიზაცია
+
+დაემატა Tools/WorldBuild/analyze_saburtalo_import_extent.py. ის ქმნის ridge_saburtalo_import_extent_preflight.json-ს, რომელშიც ინახება local bounds, AOI spillover, feature centroid tiles, გრძელი crossing features, height/width წყაროები და warnings. GIS build workflow და Windows UE 5.8 acceptance workflow ამ ანგარიშს აწარმოებენ/ატვირთავენ. REVIEW_REQUIRED არ ნიშნავს GIS package validation failure-ს; ის აღნიშნავს გეოგრაფიულ გადახრას, რომელიც map/streaming acceptance-მდე უნდა გადაიხედოს.
+
+**Terrain status კვლავ NOT_READY:** 0 elevation-sampled feature, ამიტომ მიმდინარე package ქმნის flat-Z greybox-ს და Landscape import ვერ ჩაითვლება შესრულებულად.
