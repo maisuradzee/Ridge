@@ -9,13 +9,16 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
-from Tools.WorldBuild.mesh_geometry import triangulate_ring
-
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from Tools.WorldBuild.mesh_geometry import triangulate_ring
 MANIFEST_DEFAULT = ROOT / "Tools/WorldBuild/saburtalo_world_manifest.json"
 PACKAGE_DEFAULT = ROOT / "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson"
 REPORT_DEFAULT = ROOT / "RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json"
