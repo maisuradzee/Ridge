@@ -63,6 +63,18 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     add("engine_58", project.get("EngineAssociation") == "5.8", "Unreal Engine 5.8 project")
     add("python_editor_plugin", enabled_plugins.get("PythonScriptPlugin") is True,
         "PythonScriptPlugin enabled for editor authoring")
+
+    editor_scripting_plugin = next(
+        (item for item in project.get("Plugins", [])
+         if isinstance(item, dict) and item.get("Name") == "EditorScriptingUtilities"),
+        {},
+    )
+    editor_scripting_targets = editor_scripting_plugin.get("TargetAllowList") or []
+    add("editor_scripting_utilities_editor_plugin",
+        editor_scripting_plugin.get("Enabled") is True and
+        "Editor" in editor_scripting_targets and
+        "Game" not in editor_scripting_targets and "Server" not in editor_scripting_targets,
+        "EditorScriptingUtilities is enabled only for Editor command-line Python import")
     add("procedural_mesh_plugin", enabled_plugins.get("ProceduralMeshComponent") is True,
         "ProceduralMeshComponent enabled")
 
