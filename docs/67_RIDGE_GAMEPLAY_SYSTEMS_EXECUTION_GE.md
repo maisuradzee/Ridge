@@ -104,3 +104,33 @@ Branch head-ის source/GIS preflight დასრულდა წარმა
 - JSON/project descriptor validation და Python/editor scripts syntax: PASS
 
 ეს CI ადასტურებს Python/GIS tooling-ს, project metadata-ს და C++ interaction source contracts-ს. ის არ უშვებს UnrealBuildTool/UHT-ს და არ ასრულებს Editor import-ს, Landscape/HLOD/NavMesh bake-ს, PIE-ს ან Dedicated Server runtime-ს. შესაბამისად native/runtime gates ღიად რჩება.
+
+
+## GIS-ის ავტომატური აგება — GitHub Actions
+
+Workflow: `.github/workflows/ridge-saburtalo-gis-build.yml`
+
+- PR #4-ის განახლებაზე GitHub runner იღებს ახალ Overpass snapshot-ს `--refresh` რეჟიმით.
+- ამუშავებს მონაცემებს manifest-ის EPSG:32638 CRS-ით და ქმნის `saburtalo_world.geojson` პაკეტს.
+- დამოუკიდებელი validator ამოწმებს GeoJSON geometry/coordinates, OSM identity, category contracts, elevation metadata და ODbL attribution-ს.
+- არტეფაქტში ინახება raw Overpass JSON, დამუშავებული GeoJSON, preparation/validation ანგარიშები და SHA-256 manifest.
+- workflow-ის შედეგი ავტომატურად აისახება PR-ის კომენტარში; ეს თავიდან გვაცილებს CI result-ის მხოლოდ source სტატიკურ PASS-ად არასწორად აღქმას.
+
+### სიმაღლის წყაროს სწორი მონიშვნა
+
+ამ ავტომატურ ნაბიჯში DEM/DTM GeoTIFF არ არის ჩაშენებული. ამიტომ GIS package ინარჩუნებს `surface_model_kind=not_available`-ს და QA გამოსცემს შესაბამის გაფრთხილებას. UE importer ამ მონაცემით ქმნის flat placeholder-ს; იგი Landscape-ready ან terrain-aligned რუკად არ ჩაითვლება.
+
+Copernicus GLO-30 არის დაახლოებით 30m Digital Surface Model (DSM), რომელშიც შენობები/მცენარეულობაც შეიძლება აისახოს. თუ მისი გამოყენება გახდება შესაძლებელი, ორივე GIS preparation და heightmap build უნდა გაუშვა `DSM` label-ით. Bare-earth DTM-ის ნაცვლად მისი მითითება დაუშვებელია. საბოლოო გზების, building pads, stairs და retaining walls-ისთვის უპირატესობა ენიჭება შემოწმებულ DTM-ს ან city survey-ს.
+
+### Windows UE 5.8 runner
+
+რეალური native compile-ისთვის გამოიყენება იზოლირებული, შეზღუდული Windows VM runner `ridge-ue58` label-ით, UE 5.8, Visual Studio C++ x64 toolchain და machine-level `RIDGE_UE_ROOT`-ით. RIDGE repository საჯაროა; მუდმივი personal workstation runner-ად არ გამოიყენო. გამოიყენე disposable/isolated build VM და არ დაამატო production secrets. Build script Game + Editor + Dedicated Server UBT/UHT targets-ს აგებს, მაგრამ Editor import, Landscape, HLOD, NavMesh და runtime ტესტები ცალკე რჩება.
+
+### GIS workflow acceptance
+
+- [ ] Overpass response contains supported OSM elements and timestamp
+- [ ] GeoJSON package validator = PASS or reviewed PASS_WITH_WARNINGS
+- [ ] Raw and derived artifacts downloadable with SHA-256 hashes
+- [ ] Elevation metadata remains explicit; no fake DTM/DSM labels
+- [ ] UE 5.8 Game/Editor/Server UBT/UHT report PASS
+- [ ] Editor import saves the World Partition map and QA report
