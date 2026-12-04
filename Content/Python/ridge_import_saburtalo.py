@@ -1061,6 +1061,32 @@ def partition_buckets_to_world_tiles(buckets, clip_bounds_m):
     buckets.update(normalized)
     totals["output_tile_count"] = len({(tx, ty) for tx, ty, _ in buckets})
     totals["output_bucket_count"] = len(buckets)
+
+    world_clip_vertex_count = 0
+    world_clip_outside_vertex_count = 0
+    min_x = float(clip_bounds_m["min_x_m"])
+    min_y = float(clip_bounds_m["min_y_m"])
+    max_x = float(clip_bounds_m["max_x_m"])
+    max_y = float(clip_bounds_m["max_y_m"])
+    for bucket in buckets.values():
+        origin_x, origin_y = bucket["origin"]
+        for vertex in bucket["vertices"]:
+            world_clip_vertex_count += 1
+            world_x = origin_x + float(vertex[0]) / 100.0
+            world_y = origin_y + float(vertex[1]) / 100.0
+            if (
+                world_x < min_x - 1e-4 or world_x > max_x + 1e-4
+                or world_y < min_y - 1e-4 or world_y > max_y + 1e-4
+            ):
+                world_clip_outside_vertex_count += 1
+
+    totals["world_clip_vertex_count"] = world_clip_vertex_count
+    totals["world_clip_outside_vertex_count"] = world_clip_outside_vertex_count
+    if world_clip_outside_vertex_count:
+        raise RuntimeError(
+            "Generated geometry contains vertices outside the buffered world clip bounds: "
+            + str(world_clip_outside_vertex_count)
+        )
     totals["all_meshes_clipped_to_tile_bounds"] = True
     totals["all_meshes_clipped_to_world_bounds"] = True
     return dict(totals)
