@@ -179,6 +179,8 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "def clip_triangle_mesh_to_bounds" in helper and
         "clip_triangle_mesh_to_bounds" in importer and
         "world_clip_bounds_local_m" in importer and
+        "world_clip_outside_vertex_count" in importer and
+        "Generated geometry contains vertices outside the buffered world clip bounds" in importer and
         "world_clip_bounds_local_m" in prepare and
         "world_clip_buffer_m" in prepare and
         isinstance(manifest.get("world_clip"), dict) and
