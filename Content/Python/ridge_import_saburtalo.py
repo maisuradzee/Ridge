@@ -34,6 +34,7 @@ from mesh_geometry import (
     road_strip_mesh,
     signed_area,
     tile_key,
+    clip_triangle_mesh_to_bounds,
     split_triangle_mesh_by_tiles,
     split_mesh_into_batches,
 )
@@ -1004,16 +1005,30 @@ def ensure_materials():
 
 
 
-def partition_buckets_to_world_tiles(buckets):
-    """Clip each generated surface into its actual 256 m World Partition cells."""
+def partition_buckets_to_world_tiles(buckets, clip_bounds_m):
+    """Clip generated surfaces to the buffered gameplay extent, then to 256 m cells."""
     normalized = {}
     totals = Counter()
     totals["source_bucket_count"] = len(buckets)
+    totals["world_clip_bounds_local_m"] = dict(clip_bounds_m)
     for (source_tx, source_ty, kind), bucket in list(buckets.items()):
         origin = bucket["origin"]
-        split, stats = split_triangle_mesh_by_tiles(
+        clipped_vertices, clipped_triangles, clip_stats = clip_triangle_mesh_to_bounds(
             bucket["vertices"],
             bucket["triangles"],
+            origin,
+            clip_bounds_m,
+        )
+        totals["source_input_triangles"] += clip_stats["input_triangles"]
+        totals["clip_output_triangles"] += clip_stats["output_triangles"]
+        totals["clip_modified_input_triangles"] += clip_stats["clipped_input_triangles"]
+        totals["clip_dropped_outside_triangles"] += clip_stats["dropped_outside_triangles"]
+        totals["clip_dropped_degenerate_triangles"] += clip_stats["dropped_degenerate_triangles"]
+        if not clipped_triangles:
+            continue
+        split, stats = split_triangle_mesh_by_tiles(
+            clipped_vertices,
+            clipped_triangles,
             TILE_SIZE_M,
             origin,
         )
@@ -1047,6 +1062,7 @@ def partition_buckets_to_world_tiles(buckets):
     totals["output_tile_count"] = len({(tx, ty) for tx, ty, _ in buckets})
     totals["output_bucket_count"] = len(buckets)
     totals["all_meshes_clipped_to_tile_bounds"] = True
+    totals["all_meshes_clipped_to_world_bounds"] = True
     return dict(totals)
 
 def ensure_hlod_layer():
@@ -1392,7 +1408,8 @@ def main():
     import_roads_and_rail(features, buckets, counters)
     import_green_water(features, buckets, counters)
     import_trees_poi(features, buckets, counters)
-    tile_partition_report = partition_buckets_to_world_tiles(buckets)
+    clip_bounds = package["metadata"]["world_clip_bounds_local_m"]
+    tile_partition_report = partition_buckets_to_world_tiles(buckets, clip_bounds)
 
     materials = ensure_materials()
     result = {

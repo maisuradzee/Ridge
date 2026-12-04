@@ -214,6 +214,49 @@ class MeshGeometryTests(unittest.TestCase):
             geometry.triangulate_ring([(0, 0), (2, 2), (0, 2), (2, 0)])
 
 
+    def test_world_clip_trims_crossing_triangles_and_interpolates_height(self):
+        vertices = [
+            (-100.0, 500.0, 0.0),
+            (1100.0, 500.0, 2000.0),
+            (1100.0, 1500.0, 2000.0),
+        ]
+        clipped_vertices, clipped_triangles, stats = geometry.clip_triangle_mesh_to_bounds(
+            vertices, [0, 1, 2], (0.0, 0.0),
+            {"min_x_m": 0.0, "min_y_m": 0.0, "max_x_m": 10.0, "max_y_m": 10.0},
+        )
+        self.assertGreaterEqual(len(clipped_triangles), 3)
+        self.assertEqual(stats["clipped_input_triangles"], 1)
+        self.assertEqual(stats["dropped_outside_triangles"], 0)
+        self.assertTrue(all(-1e-6 <= v[0] <= 1000.0 + 1e-6 for v in clipped_vertices))
+        self.assertTrue(all(-1e-6 <= v[1] <= 1000.0 + 1e-6 for v in clipped_vertices))
+        self.assertTrue(any(abs(v[2] - (2000.0 / 12.0)) < 1e-4 for v in clipped_vertices))
+
+    def test_world_clip_drops_triangles_outside_and_keeps_vertical_boundary_walls(self):
+        vertices = [
+            (-1000.0, 100.0, 0.0), (-1000.0, 500.0, 0.0), (-1000.0, 500.0, 500.0),
+            (0.0, 100.0, 0.0), (0.0, 500.0, 0.0), (0.0, 500.0, 500.0),
+        ]
+        clipped_vertices, clipped_triangles, stats = geometry.clip_triangle_mesh_to_bounds(
+            vertices, [0, 1, 2, 3, 4, 5], (0.0, 0.0),
+            {"min_x_m": 0.0, "min_y_m": 0.0, "max_x_m": 10.0, "max_y_m": 10.0},
+        )
+        self.assertEqual(stats["dropped_outside_triangles"], 1)
+        self.assertEqual(stats["output_triangles"], 1)
+        self.assertEqual(len(clipped_triangles), 3)
+        self.assertTrue(all(abs(v[0]) < 1e-6 for v in clipped_vertices))
+        with self.assertRaises(ValueError):
+            geometry.clip_triangle_mesh_to_bounds(
+                vertices, [0, 1, 2, 0, 1, 9], (0.0, 0.0),
+                {"min_x_m": 0.0, "min_y_m": 0.0, "max_x_m": 10.0, "max_y_m": 10.0},
+            )
+
+    def test_world_clip_rejects_invalid_bounds(self):
+        with self.assertRaises(ValueError):
+            geometry.clip_triangle_mesh_to_bounds(
+                [(0.0, 0.0, 0.0)] * 3, [0, 1, 2], (0.0, 0.0),
+                {"min_x_m": 5.0, "min_y_m": 0.0, "max_x_m": 1.0, "max_y_m": 10.0},
+            )
+
     def test_mesh_triangles_are_clipped_into_individual_world_partition_tiles(self):
         vertices = [
             (25000.0, 1000.0, 0.0),

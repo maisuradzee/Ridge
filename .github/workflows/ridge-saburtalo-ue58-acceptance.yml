@@ -89,6 +89,12 @@ jobs:
             Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
           }
 
+      - name: Rebuild GIS package metadata from the retained OSM snapshot
+        shell: pwsh
+        run: |
+          python Tools\WorldBuild\prepare_saburtalo_world.py --raw RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json --output RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson
+          if ($LASTEXITCODE -ne 0) { throw 'GIS package regeneration from the retained OSM snapshot failed.' }
+
       - name: Optionally resample configured local DEM or DTM
         shell: pwsh
         run: |

@@ -274,6 +274,43 @@ def localize(
     return output
 
 
+def calculate_world_clip_bounds_local_m(
+    manifest: dict[str, Any],
+    transformer: Any,
+    origin_easting: float,
+    origin_northing: float,
+) -> dict[str, float]:
+    """Project the manifest AOI and expand it by the configured world buffer."""
+    bbox = manifest["area_of_interest"]
+    clip_config = manifest.get("world_clip")
+    if not isinstance(clip_config, dict):
+        raise ValueError("Manifest world_clip configuration is required")
+    buffer_m = clip_config.get("buffer_m")
+    if (
+        isinstance(buffer_m, bool)
+        or not isinstance(buffer_m, (int, float))
+        or not math.isfinite(float(buffer_m))
+        or float(buffer_m) < 0
+        or float(buffer_m) > 5000
+    ):
+        raise ValueError("world_clip.buffer_m must be finite and between 0 and 5000 metres")
+    corners = [
+        transformer.transform(float(bbox["west"]), float(bbox["south"])),
+        transformer.transform(float(bbox["west"]), float(bbox["north"])),
+        transformer.transform(float(bbox["east"]), float(bbox["south"])),
+        transformer.transform(float(bbox["east"]), float(bbox["north"])),
+    ]
+    xs = [float(point[0]) - float(origin_easting) for point in corners]
+    ys = [float(point[1]) - float(origin_northing) for point in corners]
+    buffer_value = float(buffer_m)
+    return {
+        "min_x_m": round(min(xs) - buffer_value, 3),
+        "min_y_m": round(min(ys) - buffer_value, 3),
+        "max_x_m": round(max(xs) + buffer_value, 3),
+        "max_y_m": round(max(ys) + buffer_value, 3),
+    }
+
+
 def build_feature(
     element: dict[str, Any],
     transformer: Any,
@@ -679,6 +716,9 @@ def main() -> int:
         float(coords["world_origin_latitude"]),
     )
 
+    clip_bounds = calculate_world_clip_bounds_local_m(manifest, transformer, origin_e, origin_n)
+    clip_buffer_m = float(manifest["world_clip"]["buffer_m"])
+
     if raw_path.exists() and not args.refresh:
         raw = json.loads(raw_path.read_text(encoding="utf-8"))
         fetch_mode = "cache"
@@ -758,6 +798,8 @@ def main() -> int:
             },
             "local_axes": "X=east, Y=north, Z=up; local_geometry values are metres from world_origin",
             "area_of_interest": bbox,
+            "world_clip_bounds_local_m": clip_bounds,
+            "world_clip_buffer_m": clip_buffer_m,
             "attribution": "© OpenStreetMap contributors",
             "license": "ODbL-1.0",
             "license_url": "https://www.openstreetmap.org/copyright",
@@ -793,6 +835,8 @@ def main() -> int:
         "surface_model_kind": args.elevation_model if args.dem else "not_available",
         **building_base_summary,
         **entrance_summary,
+        "world_clip_bounds_local_m": clip_bounds,
+        "world_clip_buffer_m": clip_buffer_m,
         "source_crs": coords["source_crs"],
         "projected_crs": coords["projected_crs"],
         "world_origin": package["metadata"]["world_origin"],

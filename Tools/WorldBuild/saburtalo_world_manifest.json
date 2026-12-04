@@ -19,6 +19,10 @@
     "east": 44.794,
     "note": "Saburtalo gameplay authoring extent, approximately square. This is not an official municipal boundary. The first playable district is a focused vertical slice; adjoining streets are retained to avoid hard world edges."
   },
+  "world_clip": {
+    "buffer_m": 512.0,
+    "policy": "Keep source GIS geometries intact; clip generated Unreal mesh triangles to the projected AOI rectangle plus this buffer, interpolating Z at cut edges."
+  },
   "world_partition": {
     "enabled": true,
     "recommended_runtime_grid_m": 256,

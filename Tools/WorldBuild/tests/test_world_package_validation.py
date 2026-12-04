@@ -33,6 +33,11 @@ def valid_package():
             "world_id": MANIFEST["world_id"],
             "projected_crs": "EPSG:32638",
             "area_of_interest": MANIFEST["area_of_interest"],
+            "world_clip_bounds_local_m": {
+                "min_x_m": -3265.149, "min_y_m": -3294.682,
+                "max_x_m": 3263.023, "max_y_m": 3295.748,
+            },
+            "world_clip_buffer_m": 512.0,
             "attribution": "© OpenStreetMap contributors",
             "license": "ODbL-1.0",
             "height_estimates_are_not_survey_data": True,
@@ -142,6 +147,19 @@ class WorldPackageValidationTests(unittest.TestCase):
         self.assertEqual(report["feature_count"], 2)
         self.assertEqual(report["unique_osm_ids"], 2)
         self.assertEqual(report["category_counts"], {"building": 1, "road": 1})
+
+    def test_missing_or_malformed_world_clip_bounds_fail(self):
+        package = valid_package()
+        package["metadata"].pop("world_clip_bounds_local_m")
+        report = validate_world_package(package, MANIFEST)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("world_clip_bounds_local_m" in error for error in report["errors"]))
+
+        package = valid_package()
+        package["metadata"]["world_clip_bounds_local_m"]["min_x_m"] = 5000.0
+        report = validate_world_package(package, MANIFEST)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("world clip bounds" in error for error in report["errors"]))
 
     def test_duplicate_osm_identity_fails(self):
         package = valid_package()

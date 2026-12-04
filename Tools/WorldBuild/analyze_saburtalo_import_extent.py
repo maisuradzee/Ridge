@@ -81,6 +81,22 @@ def analyze_import_extent(
     min_x, min_y, max_x, max_y = (
         aoi["min_x_m"], aoi["min_y_m"], aoi["max_x_m"], aoi["max_y_m"]
     )
+    metadata = package.get("metadata") if isinstance(package.get("metadata"), dict) else {}
+    clip_bounds_raw = metadata.get("world_clip_bounds_local_m")
+    clip_keys = ("min_x_m", "min_y_m", "max_x_m", "max_y_m")
+    clip_bounds_valid = isinstance(clip_bounds_raw, dict) and all(
+        finite_number(clip_bounds_raw.get(key)) for key in clip_keys
+    )
+    clip_bounds = (
+        {key: float(clip_bounds_raw[key]) for key in clip_keys}
+        if clip_bounds_valid else None
+    )
+    if clip_bounds and (
+        clip_bounds["min_x_m"] >= clip_bounds["max_x_m"]
+        or clip_bounds["min_y_m"] >= clip_bounds["max_y_m"]
+    ):
+        clip_bounds = None
+        clip_bounds_valid = False
 
     category_counts: Counter[str] = Counter()
     height_sources: Counter[str] = Counter()
@@ -91,6 +107,7 @@ def analyze_import_extent(
     duplicate_identities = 0
     total_vertices = 0
     outside_vertices = 0
+    outside_world_clip_vertices = 0
     features_with_outside_vertices = 0
     centers_outside_aoi = 0
     features_missing_local_geometry = 0
@@ -161,6 +178,14 @@ def analyze_import_extent(
         outside_vertices += outside
         if outside:
             features_with_outside_vertices += 1
+        if clip_bounds is not None:
+            outside_world_clip_vertices += sum(
+                not (
+                    clip_bounds["min_x_m"] <= x <= clip_bounds["max_x_m"]
+                    and clip_bounds["min_y_m"] <= y <= clip_bounds["max_y_m"]
+                )
+                for x, y in points
+            )
 
         center = props.get("center_local_m")
         if (
@@ -217,6 +242,14 @@ def analyze_import_extent(
             "Feature-centroid tile assignment extends beyond the AOI tile grid; "
             "inspect long crossing roads, railway and waterways before final streaming QA."
         )
+    if clip_bounds is None:
+        warnings.append("Package has no valid world clip bounds; a bounded Unreal import cannot be guaranteed.")
+    elif outside_world_clip_vertices:
+        warnings.append(
+            "Source OSM geometry extends beyond the buffered world clip rectangle. "
+            "The Unreal importer must clip generated mesh triangles to the declared bounds; "
+            "review road, rail and water continuity at the buffered edge."
+        )
     if elevation_sampled_features == 0:
         warnings.append(
             "No elevation samples are attached. The procedural map will use a flat Z fallback; "
@@ -244,6 +277,11 @@ def analyze_import_extent(
         "elevation_sampled_features": elevation_sampled_features,
         "missing_local_geometry_features": features_missing_local_geometry,
         "aoi_local_bounds_m": {key: round(value, 3) for key, value in aoi.items()},
+        "world_clip_bounds_local_m": (
+            {key: round(value, 3) for key, value in clip_bounds.items()}
+            if clip_bounds is not None else None
+        ),
+        "source_vertices_outside_world_clip_bounds": outside_world_clip_vertices,
         "package_local_bounds_m": {
             "min_x": round(global_min_x, 3),
             "min_y": round(global_min_y, 3),
@@ -298,6 +336,8 @@ def main() -> int:
         "occupied_feature_centroid_tile_count": report.get("occupied_feature_centroid_tile_count"),
         "occupied_feature_centroid_tiles_outside_aoi_grid": report.get("occupied_feature_centroid_tiles_outside_aoi_grid"),
         "vertices_outside_aoi": report.get("vertices_outside_aoi"),
+        "source_vertices_outside_world_clip_bounds": report.get("source_vertices_outside_world_clip_bounds"),
+        "world_clip_bounds_local_m": report.get("world_clip_bounds_local_m"),
         "long_feature_count_over_2km": report.get("long_feature_count_over_2km"),
         "warnings": report.get("warnings", []),
         "report": str(args.report),

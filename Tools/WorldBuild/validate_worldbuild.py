@@ -175,6 +175,16 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "geometry outside its World Partition tile bounds" in importer,
         "All generated triangles are clipped into their real 256 m cells and checked before actor spawn")
 
+    add("world_clip_bounds_pipeline",
+        "def clip_triangle_mesh_to_bounds" in helper and
+        "clip_triangle_mesh_to_bounds" in importer and
+        "world_clip_bounds_local_m" in importer and
+        "world_clip_bounds_local_m" in prepare and
+        "world_clip_buffer_m" in prepare and
+        isinstance(manifest.get("world_clip"), dict) and
+        manifest.get("world_clip", {}).get("buffer_m") == 512.0,
+        "Generated mesh triangles are clipped to the projected AOI plus a documented 512 m context buffer before tile splitting")
+
     add("mesh_actor_batch_budgets",
         "def split_mesh_into_batches" in helper and
         "MAX_VERTICES_PER_MESH_ACTOR" in importer and
@@ -267,7 +277,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "def validate_world_package" in package_validator,
         "Generated GeoJSON packages have a dedicated pre-import validator")
     add("world_package_contracts", all(token in package_validator for token in (
-        "osm_id", "triangulate_ring", "surface_elevations_m", "ODbL-1.0", "area_of_interest"
+        "osm_id", "triangulate_ring", "surface_elevations_m", "ODbL-1.0", "area_of_interest", "world_clip_bounds_local_m", "world_clip_buffer_m"
     )),
         "Package validation checks OSM identity, polygon topology, elevation alignment, attribution and AOI")
     validation_index = importer.find("package_validation = validate_world_package(package, manifest)")

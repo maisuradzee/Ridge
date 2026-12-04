@@ -638,6 +638,100 @@ def _triangle_area_3d_m2(a: Point3, b: Point3, c: Point3) -> float:
     return 0.5 * math.sqrt(cross_x * cross_x + cross_y * cross_y + cross_z * cross_z)
 
 
+def clip_triangle_mesh_to_bounds(
+    vertices: Sequence[Point3],
+    triangles: Sequence[int],
+    source_tile_origin_m: Point2,
+    bounds_m: dict[str, float],
+) -> tuple[list[Point3], list[int], dict[str, int]]:
+    """Clip a tile-local triangle mesh to a projected-metre rectangle.
+
+    Input XY vertices are centimetres relative to source_tile_origin_m; Z is
+    absolute centimetres. The output keeps the same coordinate frame. Clipping
+    interpolates Z on every new boundary vertex, including vertical surfaces.
+    """
+    if len(source_tile_origin_m) < 2 or not all(
+        math.isfinite(float(value)) for value in source_tile_origin_m[:2]
+    ):
+        raise ValueError("Source tile origin must contain finite XY coordinates")
+    if not isinstance(bounds_m, dict):
+        raise ValueError("World clip bounds must be a bounds object")
+    keys = ("min_x_m", "min_y_m", "max_x_m", "max_y_m")
+    if not all(key in bounds_m and math.isfinite(float(bounds_m[key])) for key in keys):
+        raise ValueError("World clip bounds must contain four finite values")
+    left, bottom, right, top = (float(bounds_m[key]) for key in keys)
+    if left >= right or bottom >= top:
+        raise ValueError("World clip bounds must have positive width and height")
+    if len(triangles) % 3:
+        raise ValueError("Triangle index array length must be divisible by three")
+
+    source_x, source_y = float(source_tile_origin_m[0]), float(source_tile_origin_m[1])
+    world_vertices: list[Point3] = []
+    for vertex in vertices:
+        if len(vertex) < 3 or not all(math.isfinite(float(value)) for value in vertex[:3]):
+            raise ValueError("Mesh vertices must contain finite XYZ coordinates")
+        world_vertices.append((
+            source_x + float(vertex[0]) / 100.0,
+            source_y + float(vertex[1]) / 100.0,
+            float(vertex[2]),
+        ))
+
+    output_vertices: list[Point3] = []
+    output_triangles: list[int] = []
+    lookup: dict[tuple[float, float, float], int] = {}
+    stats = {
+        "input_triangles": len(triangles) // 3,
+        "output_triangles": 0,
+        "clipped_input_triangles": 0,
+        "dropped_outside_triangles": 0,
+        "dropped_degenerate_triangles": 0,
+    }
+
+    def append_vertex(point: Point3) -> int:
+        x = min(max(point[0], left), right)
+        y = min(max(point[1], bottom), top)
+        local = ((x - source_x) * 100.0, (y - source_y) * 100.0, point[2])
+        key = tuple(round(value, 4) for value in local)
+        if key not in lookup:
+            lookup[key] = len(output_vertices)
+            output_vertices.append(local)
+        return lookup[key]
+
+    for offset in range(0, len(triangles), 3):
+        try:
+            indices = [int(triangles[offset + index]) for index in range(3)]
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Triangle indices must be integers") from exc
+        if any(index < 0 or index >= len(world_vertices) for index in indices):
+            raise ValueError("Triangle index references a missing mesh vertex")
+
+        triangle = [world_vertices[index] for index in indices]
+        clipped = _clip_triangle_polygon_to_tile(triangle, left, bottom, right, top)
+        if len(clipped) < 3:
+            stats["dropped_outside_triangles"] += 1
+            continue
+
+        changed = len(clipped) != 3 or any(
+            math.dist(clipped[index], triangle[index]) > 1e-7 for index in range(3)
+        )
+        if changed:
+            stats["clipped_input_triangles"] += 1
+
+        anchor = clipped[0]
+        emitted = 0
+        for point_index in range(1, len(clipped) - 1):
+            b, c = clipped[point_index], clipped[point_index + 1]
+            if _triangle_area_3d_m2(anchor, b, c) <= 1e-10:
+                continue
+            output_triangles.extend((append_vertex(anchor), append_vertex(b), append_vertex(c)))
+            emitted += 1
+            stats["output_triangles"] += 1
+        if emitted == 0:
+            stats["dropped_degenerate_triangles"] += 1
+
+    return output_vertices, output_triangles, stats
+
+
 def split_triangle_mesh_by_tiles(
     vertices: Sequence[Point3],
     triangles: Sequence[int],

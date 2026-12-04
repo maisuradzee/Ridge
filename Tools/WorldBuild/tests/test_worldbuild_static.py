@@ -30,6 +30,10 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             for item in report["checks_detail"]
         ))
         self.assertTrue(any(
+            item["id"] == "world_clip_bounds_pipeline" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+        self.assertTrue(any(
             item["id"] == "mesh_actor_batch_budgets" and item["status"] == "PASS"
             for item in report["checks_detail"]
         ))

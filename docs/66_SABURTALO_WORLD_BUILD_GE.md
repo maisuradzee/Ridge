@@ -136,3 +136,16 @@ Feature-centre-ის შეფასებით:
 დაემატა Tools/WorldBuild/analyze_saburtalo_import_extent.py. ის ქმნის ridge_saburtalo_import_extent_preflight.json-ს, რომელშიც ინახება local bounds, AOI spillover, feature centroid tiles, გრძელი crossing features, height/width წყაროები და warnings. GIS build workflow და Windows UE 5.8 acceptance workflow ამ ანგარიშს აწარმოებენ/ატვირთავენ. REVIEW_REQUIRED არ ნიშნავს GIS package validation failure-ს; ის აღნიშნავს გეოგრაფიულ გადახრას, რომელიც map/streaming acceptance-მდე უნდა გადაიხედოს.
 
 **Terrain status კვლავ NOT_READY:** 0 elevation-sampled feature, ამიტომ მიმდინარე package ქმნის flat-Z greybox-ს და Landscape import ვერ ჩაითვლება შესრულებულად.
+
+
+## Buffered world clipping — 2026-12-04
+
+The manifest now defines a **512 m projected context buffer** around the Saburtalo authoring rectangle. The GIS package builder projects all four AOI corners to EPSG:32638 relative to the declared world origin and stores the resulting world_clip_bounds_local_m rectangle plus world_clip_buffer_m in package metadata.
+
+The source GeoJSON keeps complete OSM way geometry and original OSM identities for attribution and later analysis. During Unreal import, each generated 3D triangle is clipped to the buffered rectangle before it is split into the 256 m World Partition cells. New cut-edge vertices receive linearly interpolated Z values. This also applies to vertical walls, bridge railings and other 3D surfaces; fully outside triangles are discarded. The import QA report records input/output/clipped/dropped triangle counts and the final clip bounds.
+
+The buffer is a world-authoring boundary, not a claim that every road continues beyond it or that the adjoining world is playable. Check the resulting edge for interrupted arterial roads, rail and waterways. The buffer can be widened in the manifest when an adjoining district or transport corridor is explicitly brought into scope.
+
+The UE 5.8 acceptance workflow rebuilds the derived GeoJSON from the retained OSM cache before validation, so older GIS artifacts receive the current clip metadata without fetching another Overpass snapshot.
+
+**Verification boundary:** Python tests and static checks cover the clipping mathematics, height interpolation, bounds validation and importer wiring. UE 5.8 Game/Editor/Server UBT/UHT, native import, Landscape, collision, NavMesh, HLOD proxy generation and visual streaming still require the isolated Windows UE 5.8 runner and Editor acceptance.

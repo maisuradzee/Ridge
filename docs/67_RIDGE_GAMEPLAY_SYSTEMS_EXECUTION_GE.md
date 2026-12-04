@@ -172,3 +172,15 @@ A subsequent retry on 2026-12-02 received 504/504/502 from the three public mirr
 - Import extent preflight: REVIEW_REQUIRED — წყაროს გეომეტრია სცდება gameplay AOI-ს. სრული დეტალები და მომზადებული import payload აღწერილია docs/66_SABURTALO_WORLD_BUILD_GE.md-ში.
 
 ეს შედეგი არ ცვლის native UE 5.8 build/import gate-ს. DEM/DTM ჯერ არ არის მიბმული; ამიტომ Landscape, collision/physics, NavMesh, HLOD proxy generation, World Partition streaming და dedicated server runtime კვლავ NOT_RUN.
+
+
+## World-build bounded import increment — 2026-12-04
+
+- Manifest policy: 512 m context buffer around the projected Saburtalo AOI.
+- GIS builder: writes exact local projected clip bounds and buffer metadata while keeping original OSM source geometry intact.
+- Package validator: rejects missing, malformed or manifest-mismatched clip metadata.
+- Unreal importer: clips each generated 3D triangle to the world rectangle with Z interpolation, then applies existing 256 m World Partition tile splitting and actor-batch budgets.
+- Import extent preflight: reports source vertices beyond the buffered boundary separately from the final mesh-clip metrics.
+- Native UE acceptance workflow: rebuilds the derived package from the selected retained OSM artifact before native validation.
+
+This reduces unbounded import growth from long OSM crossing ways. It does not replace visual review of transport continuity at the buffered edge, and it does not close terrain, native build, Landscape, physics, NavMesh, HLOD, streaming, multiplayer or 500-CCU acceptance gates.

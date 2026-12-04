@@ -151,6 +151,34 @@ def validate_world_package(package: dict[str, Any], manifest: dict[str, Any]) ->
     if metadata.get("height_estimates_are_not_survey_data") is not True:
         fail("Package must explicitly mark estimated heights as non-survey data.")
 
+    clip_config = manifest.get("world_clip")
+    if not isinstance(clip_config, dict):
+        fail("Manifest world_clip configuration is missing.")
+        clip_config = {}
+    expected_buffer = clip_config.get("buffer_m")
+    if not _finite_number(expected_buffer) or float(expected_buffer) < 0 or float(expected_buffer) > 5000:
+        fail("Manifest world_clip.buffer_m must be finite and between 0 and 5000 metres.")
+    if (
+        not _finite_number(metadata.get("world_clip_buffer_m"))
+        or not _finite_number(expected_buffer)
+        or abs(float(metadata.get("world_clip_buffer_m", -1)) - float(expected_buffer)) > 1e-6
+    ):
+        fail("Package world_clip_buffer_m differs from the manifest.")
+
+    clip_bounds = metadata.get("world_clip_bounds_local_m")
+    clip_keys = ("min_x_m", "min_y_m", "max_x_m", "max_y_m")
+    if not isinstance(clip_bounds, dict) or not all(
+        _finite_number(clip_bounds.get(key)) for key in clip_keys
+    ):
+        fail("Package world_clip_bounds_local_m must contain four finite projected local bounds.")
+    elif (
+        float(clip_bounds["min_x_m"]) >= float(clip_bounds["max_x_m"])
+        or float(clip_bounds["min_y_m"]) >= float(clip_bounds["max_y_m"])
+        or not (float(clip_bounds["min_x_m"]) <= 0 <= float(clip_bounds["max_x_m"]))
+        or not (float(clip_bounds["min_y_m"]) <= 0 <= float(clip_bounds["max_y_m"]))
+    ):
+        fail("Package world clip bounds must have positive area and contain the GIS world origin.")
+
     package_bbox = metadata.get("area_of_interest")
     manifest_bbox = manifest.get("area_of_interest")
     bbox_keys = ("south", "west", "north", "east")

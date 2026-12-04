@@ -53,6 +53,22 @@ class SaburtaloImportExtentTests(unittest.TestCase):
         self.assertEqual(report["duplicate_osm_identities"], 1)
         self.assertEqual(report["status"], "FAIL")
 
+    def test_reports_source_geometry_outside_buffered_world_clip(self) -> None:
+        package = {
+            "metadata": {
+                "world_clip_bounds_local_m": {
+                    "min_x_m": -500.0, "min_y_m": -500.0,
+                    "max_x_m": 500.0, "max_y_m": 500.0,
+                }
+            },
+            "features": [
+                feature("road", 21, [[-600, 0], [100, 0], [600, 0]], [0, 0])
+            ],
+        }
+        report = analyze_import_extent(package, manifest())
+        self.assertEqual(report["source_vertices_outside_world_clip_bounds"], 2)
+        self.assertTrue(any("buffered world clip rectangle" in warning for warning in report["warnings"]))
+
     def test_reports_missing_elevation_as_non_terrain_ready_warning(self) -> None:
         report = analyze_import_extent({
             "features": [feature("building", 20, [[0, 0], [10, 10]], [5, 5], height_source="estimated")]

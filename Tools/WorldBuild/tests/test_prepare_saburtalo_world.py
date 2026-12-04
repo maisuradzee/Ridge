@@ -25,6 +25,24 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
+    def test_world_clip_bounds_use_projected_aoi_and_configured_buffer(self) -> None:
+        manifest = {
+            "area_of_interest": {"south": 2.0, "west": 1.0, "north": 8.0, "east": 5.0},
+            "world_clip": {"buffer_m": 25.0},
+        }
+        bounds = worldbuild.calculate_world_clip_bounds_local_m(
+            manifest, IdentityTransformer(), 10.0, 20.0
+        )
+        self.assertEqual(bounds, {
+            "min_x_m": -34.0, "min_y_m": -43.0,
+            "max_x_m": 20.0, "max_y_m": 13.0,
+        })
+        manifest["world_clip"]["buffer_m"] = -1.0
+        with self.assertRaises(ValueError):
+            worldbuild.calculate_world_clip_bounds_local_m(
+                manifest, IdentityTransformer(), 10.0, 20.0
+            )
+
     def test_manifest_has_consistent_projected_origin(self) -> None:
         self.assertEqual(self.manifest["coordinate_system"]["projected_crs"], "EPSG:32638")
         self.assertEqual(self.manifest["coordinate_system"]["engine_axes"], "X=east, Y=north, Z=up")
