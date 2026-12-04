@@ -148,4 +148,6 @@ The buffer is a world-authoring boundary, not a claim that every road continues 
 
 The UE 5.8 acceptance workflow rebuilds the derived GeoJSON from the retained OSM cache before validation, so older GIS artifacts receive the current clip metadata without fetching another Overpass snapshot.
 
-**Verification boundary:** Python tests and static checks cover the clipping mathematics, height interpolation, bounds validation and importer wiring. UE 5.8 Game/Editor/Server UBT/UHT, native import, Landscape, collision, NavMesh, HLOD proxy generation and visual streaming still require the isolated Windows UE 5.8 runner and Editor acceptance.
+**Next native acceptance order:** UE 5.8 Game/Editor/Server UBT/UHT → transactional Editor import into SB_Blockout_01 → verify resulting mesh bounds against the clip rectangle → import the matching DTM/DSM Landscape → validate collision and NavMesh → run HLOD setup/build → inspect World Partition streaming transitions and boundary continuity in PIE.
+
+**Verification boundary:** Python tests and static checks cover the clipping mathematics, height interpolation, bounds validation and importer wiring. UE 5.8 Game/Editor/Server UBT/UHT, native import, Landscape, collision, NavMesh, HLOD proxy generation and visual streaming still require the isolated Windows UE 5.8 runner and Editor acceptance. No native gate is passed until machine-generated evidence is attached.
