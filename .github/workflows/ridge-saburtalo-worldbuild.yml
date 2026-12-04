@@ -1,0 +1,59 @@
+name: RIDGE Saburtalo WorldBuild Preflight
+
+on:
+  push:
+    branches:
+      - codex/ridge-saburtalo-worldbuild
+  pull_request:
+    branches:
+      - codex/ridge-stage-5-multiplayer
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worldbuild-static:
+    name: WorldBuild syntax and GIS contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile WorldBuild and Unreal editor scripts
+        run: |
+          python -m py_compile \
+            Tools/WorldBuild/prepare_saburtalo_world.py \
+            Tools/WorldBuild/build_saburtalo_heightmap.py \
+            Tools/WorldBuild/mesh_geometry.py \
+            Tools/WorldBuild/validate_worldbuild.py \
+            Tools/WorldBuild/validate_world_package.py \
+            Tools/WorldBuild/analyze_saburtalo_import_extent.py \
+            Content/Python/ridge_import_saburtalo.py
+
+      - name: Install coordinate transform dependency for extent analysis
+        run: python -m pip install "pyproj>=3.6,<4"
+
+      - name: Validate JSON manifests and Unreal project descriptor
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for path in [
+              Path("Tools/WorldBuild/saburtalo_world_manifest.json"),
+              Path("RIDGE.uproject"),
+          ]:
+              json.loads(path.read_text(encoding="utf-8"))
+              print(f"VALID {path}")
+          PY
+
+      - name: Run Saburtalo GIS and metadata tests
+        run: |
+          python Tools/WorldBuild/validate_worldbuild.py --project-root .
+          python -m unittest discover -s Tools/WorldBuild/tests -p "test_*.py" -v

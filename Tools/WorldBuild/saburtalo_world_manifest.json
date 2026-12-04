@@ -1,0 +1,116 @@
+{
+  "schema": "ridge.worldbuild.manifest.v1",
+  "world_id": "ridge.tbilisi.saburtalo",
+  "display_name": "RIDGE — Saburtalo",
+  "engine": "Unreal Engine 5.8",
+  "coordinate_system": {
+    "source_crs": "EPSG:4326",
+    "projected_crs": "EPSG:32638",
+    "world_origin_latitude": 41.733,
+    "world_origin_longitude": 44.761,
+    "engine_axes": "X=east, Y=north, Z=up",
+    "meters_to_unreal_units": 100
+  },
+  "area_of_interest": {
+    "type": "authoring_bbox",
+    "south": 41.708,
+    "west": 44.728,
+    "north": 41.758,
+    "east": 44.794,
+    "note": "Saburtalo gameplay authoring extent, approximately square. This is not an official municipal boundary. The first playable district is a focused vertical slice; adjoining streets are retained to avoid hard world edges."
+  },
+  "world_clip": {
+    "buffer_m": 512.0,
+    "policy": "Keep source GIS geometries intact; clip generated Unreal mesh triangles to the projected AOI rectangle plus this buffer, interpolating Z at cut edges."
+  },
+  "world_partition": {
+    "enabled": true,
+    "recommended_runtime_grid_m": 256,
+    "recommended_hlod_layer": "RIDGE_Saburtalo_HLOD",
+    "streaming_policy": "Keep nearby gameplay cells resident; stream distant blocks and high-detail interiors on demand."
+  },
+  "feature_policy": {
+    "buildings": {
+      "explicit_height_preferred": true,
+      "levels_to_meters_fallback": 3.1,
+      "default_height_m": 9.3,
+      "max_proxy_height_m": 250,
+      "estimated_values_must_be_flagged": true,
+      "interior_rule": "Every building marked enterable in gameplay must have traversable data for every represented floor. OSM massing is exterior-only and must never be treated as interior geometry."
+    },
+    "roads": {
+      "fallback_width_m": {
+        "motorway": 22,
+        "trunk": 18,
+        "primary": 14,
+        "secondary": 11,
+        "tertiary": 9,
+        "residential": 7,
+        "unclassified": 6,
+        "service": 5,
+        "living_street": 5,
+        "pedestrian": 4,
+        "footway": 2,
+        "cycleway": 2.5,
+        "path": 1.5
+      },
+      "width_priority": [
+        "width",
+        "lanes",
+        "highway_class_default"
+      ]
+    },
+    "greenery": {
+      "include_parks_gardens_trees": true,
+      "tree_spacing_is_not_synthesized": true
+    }
+  },
+  "source_policy": {
+    "street_building_poi_data": "OpenStreetMap via Overpass API",
+    "street_building_poi_license": "ODbL-1.0",
+    "street_building_poi_attribution": "© OpenStreetMap contributors",
+    "elevation": "Copernicus DEM GLO-30 GeoTIFF (DSM), supplied locally by the build operator",
+    "elevation_license_note": "Follow the Copernicus DEM attribution and distribution conditions in the project documentation.",
+    "imagery": "Do not download or bake third-party map tiles without an explicit compatible license.",
+    "elevation_model_type": "DSM",
+    "elevation_warning": "DSM includes buildings, infrastructure and vegetation; it is not a bare-earth DTM",
+    "final_terrain_requirement": "Use a survey-grade bare-earth DTM for final roadbeds, building pads, stairs, ramps and retaining walls"
+  },
+  "build": {
+    "raw_cache": "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json",
+    "world_package": "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson",
+    "heightmap": "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png",
+    "report": "RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json",
+    "landscape_size": 2017,
+    "landscape_vertical_reference": "Heightmap metadata report gives actor Z and Z scale; do not assume a 100 cm default."
+  },
+  "visual_targets": {
+    "style": "high-fidelity grounded Georgian urban realism",
+    "street_level": [
+      "curbs",
+      "sidewalks",
+      "crosswalks",
+      "lane markings",
+      "street lights",
+      "bus stops",
+      "trees",
+      "utility cabinets",
+      "storm drains",
+      "building entrances"
+    ],
+    "district_identity": [
+      "Soviet-era residential slabs",
+      "courtyard blocks",
+      "new residential towers",
+      "university and medical campus areas",
+      "major avenue corridors",
+      "stepped hillside development"
+    ],
+    "player_surprise_moments": [
+      "elevated Nutsubidze-style pedestrian connection",
+      "dramatic slope and skyline reveals",
+      "lived-in courtyards with layered sound and lighting",
+      "recognizable transit and civic landmarks"
+    ]
+  }
+}
