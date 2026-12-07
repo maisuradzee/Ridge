@@ -287,6 +287,9 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         bool(terrain_preflight) and
         "def validate_terrain_contract" in terrain_preflight and
         "heightmap_16bit_grayscale" in terrain_preflight and
+        "sha256_file" in terrain_preflight and
+        "actual_dem_sha256" in terrain_preflight and
+        "elevation_raster_sha256_valid" in terrain_preflight and
         "elevation_source_sha256_consistent" in terrain_preflight and
         "heightmap_xy_z_transform" in terrain_preflight,
         "Terrain preflight verifies 16-bit heightmap format, Landscape transforms and same-raster SHA-256 provenance")
