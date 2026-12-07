@@ -39,6 +39,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     helper_path = root / "Tools/WorldBuild/mesh_geometry.py"
     prepare_path = root / "Tools/WorldBuild/prepare_saburtalo_world.py"
     terrain_path = root / "Tools/WorldBuild/build_saburtalo_heightmap.py"
+    dem_download_path = root / "Tools/WorldBuild/download_saburtalo_dem.py"
     package_validator_path = root / "Tools/WorldBuild/validate_world_package.py"
 
     manifest: dict[str, Any] = {}
@@ -133,6 +134,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     helper = read(helper_path)
     prepare = read(prepare_path)
     terrain = read(terrain_path)
+    dem_download = read(dem_download_path)
     package_validator = read(package_validator_path)
     add("mesh_geometry_helper_exists", bool(helper), "Standalone tested polygon and road mesh helpers")
     add("polygon_ear_clipping", "def triangulate_ring" in helper and "ear" in helper.lower(),
@@ -265,8 +267,24 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "Street furniture is spaced along road distance and offset from the roadway")
     add("terrain_heightmap_tool", bool(terrain) and "heightmap" in terrain.lower(),
         "Copernicus DEM Landscape heightmap tool exists")
+    add("osm_api_bbox_fallback",
+        "def fetch_osm_api_map" in prepare and
+        "https://api.openstreetmap.org/api/0.6/map?" in prepare and
+        "fetch_overpass(query, bbox)" in prepare and
+        "osm_api_incomplete_ways" in prepare,
+        "Official OSM API bbox fallback reconstructs way geometry when public Overpass mirrors are unavailable")
+    add("copernicus_dem_downloader",
+        bool(dem_download) and
+        "copernicus-dem-30m" in dem_download and
+        "copernicus-dem-90m" in dem_download and
+        "validate_raster_coverage" in dem_download and
+        "sha256_file" in dem_download and
+        "EGM2008" in dem_download,
+        "Copernicus GLO-30/GLO-90 downloader verifies raster CRS, AOI coverage, elevation probes and records SHA-256/source resolution")
     add("landscape_grid_vertex_alignment",
         "def landscape_grid_parameters" in terrain and
+        "expand_projected_bounds" in terrain and
+        "world_clip" in terrain and
         "from_origin" in terrain and
         "raster_pixel_centres_match_landscape_vertices" in terrain,
         "DEM pixel centres align with the N-vertex/N-1-interval Unreal Landscape grid")
