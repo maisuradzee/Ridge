@@ -1,15 +1,14 @@
 name: RIDGE Saburtalo UE 5.8 Native Build and Import
 
 on:
+  push:
+    branches:
+      - codex/ridge-saburtalo-worldbuild
   workflow_dispatch:
     inputs:
-      gis_workflow_run_id:
-        description: GitHub Actions run ID that produced ridge-saburtalo-gis-package
-        required: true
-        type: string
       build_hlod:
         description: Run World Partition SetupHLODs and BuildHLODs after import
-        required: true
+        required: false
         type: boolean
         default: true
 
@@ -61,69 +60,69 @@ jobs:
           Write-Host "Visual Studio: $vs"
           Write-Host "UE root: $engineRoot"
 
-      - name: Download validated OSM GIS artifact from the selected workflow run
-        uses: actions/download-artifact@v4
-        with:
-          name: ridge-saburtalo-gis-package
-          run-id: ${{ inputs.gis_workflow_run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: _gis_artifact
-
-      - name: Install GIS validation dependencies and restore package files
+      - name: Install GIS, raster and coordinate dependencies
         shell: pwsh
         run: |
+          python -m pip install --upgrade pip
           python -m pip install -r Tools\WorldBuild\requirements.txt
-          $files = Get-ChildItem -LiteralPath '_gis_artifact' -File -Recurse
-          $mapping = @{
-            'saburtalo_overpass.json' = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json'
-            'saburtalo_world.geojson' = 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson'
-            'ridge_saburtalo_worldbuild_report.json' = 'RIDGE_GIS\Data\QA\ridge_saburtalo_worldbuild_report.json'
-            'ridge_saburtalo_package_validation.json' = 'RIDGE_GIS\Data\QA\ridge_saburtalo_package_validation.json'
-            'ridge_saburtalo_gis_artifact_manifest.json' = 'RIDGE_GIS\Data\QA\ridge_saburtalo_gis_artifact_manifest.json'
-          }
-          foreach ($name in $mapping.Keys) {
-            $source = $files | Where-Object { $_.Name -eq $name } | Select-Object -First 1
-            if (!$source) { throw "GIS artifact is missing required file: $name" }
-            $destination = Join-Path $PWD $mapping[$name]
-            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-            Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
-          }
 
-      - name: Rebuild GIS package metadata from the retained OSM snapshot
+      - name: Download Copernicus GLO-30 DSM with explicit GLO-90 fallback
         shell: pwsh
         run: |
-          python Tools\WorldBuild\prepare_saburtalo_world.py --raw RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json --output RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson
-          if ($LASTEXITCODE -ne 0) { throw 'GIS package regeneration from the retained OSM snapshot failed.' }
+          $dem = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif'
+          python Tools\WorldBuild\download_saburtalo_dem.py --output $dem
+          if ($LASTEXITCODE -ne 0) { throw 'Copernicus DSM download or AOI coverage validation failed.' }
+          $source = Get-Content -LiteralPath 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json' -Raw | ConvertFrom-Json
+          Write-Host "Elevation source: $($source.selected_dataset), $($source.source_resolution_m) m, $($source.surface_model_kind)"
+          if ($source.surface_model_kind -ne 'DSM') { throw 'Copernicus source must remain explicitly labelled DSM.' }
 
-      - name: Optionally resample configured local DEM or DTM
+      - name: Build current OSM vectors and sample the same DSM
         shell: pwsh
         run: |
-          $dem = $env:RIDGE_SABURTALO_DEM
-          if ([string]::IsNullOrWhiteSpace($dem)) {
-            Write-Host 'No RIDGE_SABURTALO_DEM configured; retain explicit no-elevation GIS package. Landscape is NOT_RUN.'
-            exit 0
-          }
-          if (!(Test-Path -LiteralPath $dem -PathType Leaf)) { throw "Configured DEM/DTM file not found: $dem" }
-          $model = $env:RIDGE_SABURTALO_ELEVATION_MODEL
-          if ($model -notin @('DSM','DTM')) { throw 'Set RIDGE_SABURTALO_ELEVATION_MODEL to DSM or DTM; no silent source-type inference is allowed.' }
-          $raw = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json'
-          $package = 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson'
-          python Tools\WorldBuild\prepare_saburtalo_world.py --raw $raw --output $package --dem $dem --elevation-model $model
-          if ($LASTEXITCODE -ne 0) { throw 'GIS elevation sampling failed.' }
-          python Tools\WorldBuild\build_saburtalo_heightmap.py --dem $dem --surface-model-kind $model
-          if ($LASTEXITCODE -ne 0) { throw 'Landscape heightmap generation failed.' }
+          $dem = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif'
+          python Tools\WorldBuild\prepare_saburtalo_world.py --refresh --dem $dem --elevation-model DSM
+          if ($LASTEXITCODE -ne 0) { throw 'OSM vector build or DSM elevation sampling failed.' }
 
-      - name: Revalidate package on the native build machine
+      - name: Validate GIS package and geometry extent
         shell: pwsh
         run: |
           python Tools\WorldBuild\validate_world_package.py --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_package_validation_native.json
           if ($LASTEXITCODE -ne 0) { throw 'Native-machine GIS package validation failed.' }
-
-      - name: Analyze GIS extent and report AOI spillover before Editor import
-        shell: pwsh
-        run: |
           python Tools\WorldBuild\analyze_saburtalo_import_extent.py --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_import_extent_preflight.json
           if ($LASTEXITCODE -ne 0) { throw 'GIS import extent preflight failed.' }
+
+      - name: Build buffered 2017 x 2017 Landscape heightmap from the matching DSM
+        shell: pwsh
+        run: |
+          python Tools\WorldBuild\build_saburtalo_heightmap.py --dem RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif --surface-model-kind DSM
+          if ($LASTEXITCODE -ne 0) { throw 'Landscape heightmap generation failed.' }
+          $height = Get-Content -LiteralPath 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json' -Raw | ConvertFrom-Json
+          if ($height.dimensions[0] -ne 2017 -or $height.dimensions[1] -ne 2017) { throw 'Expected a 2017 x 2017 heightmap.' }
+          if ($height.coverage -lt 0.90) { throw "Terrain coverage below 90 percent: $($height.coverage)" }
+          $demSource = Get-Content -LiteralPath 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json' -Raw | ConvertFrom-Json
+          Write-Host "Landscape heightmap ready. Source resolution: $($demSource.source_resolution_m) m"
+
+      - name: Create GIS and elevation source checksum manifest
+        shell: pwsh
+        run: |
+          $files = @(
+            'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json',
+            'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif',
+            'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json',
+            'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson',
+            'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.png',
+            'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json'
+          )
+          $entries = foreach ($file in $files) {
+            $hash = Get-FileHash -LiteralPath $file -Algorithm SHA256
+            [pscustomobject]@{ path = $file; size_bytes = (Get-Item -LiteralPath $file).Length; sha256 = $hash.Hash.ToLowerInvariant() }
+          }
+          $manifest = [ordered]@{
+            schema = 'ridge.saburtalo.native-source-manifest.v1'
+            generated_at_utc = [DateTime]::UtcNow.ToString('o')
+            files = @($entries)
+          }
+          $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath 'RIDGE_GIS\Data\QA\ridge_saburtalo_native_source_manifest.json' -Encoding UTF8
 
       - name: Build RIDGE Game, Editor and Dedicated Server with UBT/UHT
         shell: pwsh
@@ -150,7 +149,7 @@ jobs:
           Write-Host "Imported map: $($result.map)"
 
       - name: Run World Partition HLOD setup and proxy build
-        if: ${{ inputs.build_hlod }}
+        if: github.event_name == 'push' || inputs.build_hlod
         shell: pwsh
         run: |
           & .\Tools\WorldBuild\Build-SaburtaloHLODs.ps1 -EngineRoot $env:RIDGE_UE_ROOT
@@ -176,14 +175,18 @@ jobs:
           $import = & $getJson (Join-Path $qa 'ridge_saburtalo_worldbuild_report.json')
           $package = & $getJson (Join-Path $qa 'ridge_saburtalo_package_validation_native.json')
           $extent = & $getJson (Join-Path $qa 'ridge_saburtalo_import_extent_preflight.json')
-          $height = & $getJson 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json'
-          $hlod = & $getJson 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
-          $landscapeStatus = if ($height) { 'HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN' } else { 'NOT_RUN_NO_DEM_DTM' }
+           $height = & $getJson 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json'
+           $demSource = & $getJson 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json'
+           $hlod = & $getJson 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
+           $landscapeStatus = if ($height) { 'HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN' } else { 'NOT_RUN_OR_FAILED' }
           $summary = [ordered]@{
             schema = 'ridge.saburtalo.ue58-acceptance.v1'
             generated_at_utc = [DateTime]::UtcNow.ToString('o')
-            gis_workflow_run_id = '${{ inputs.gis_workflow_run_id }}'
+             source_workflow_run_id = '${{ github.run_id }}'
             engine_version = '5.8'
+             elevation_source = if ($demSource) { $demSource.selected_dataset } else { 'NOT_DOWNLOADED' }
+             elevation_resolution_m = if ($demSource) { $demSource.source_resolution_m } else { $null }
+             elevation_model_kind = if ($demSource) { $demSource.surface_model_kind } else { 'NOT_AVAILABLE' }
             native_build_status = if ($build) { $build.OverallStatus } else { 'NOT_RUN_OR_FAILED' }
             native_targets = if ($build) { $build.Targets } else { @() }
             package_validation_status = if ($package) { $package.status } else { 'NOT_RUN_OR_FAILED' }
@@ -194,17 +197,18 @@ jobs:
             world_import_status = if ($import) { $import.status } else { 'NOT_RUN_OR_FAILED' }
             world_import_map = if ($import) { $import.map } else { $null }
             landscape_status = $landscapeStatus
-            hlod_commandlet_status = if ($hlod) { $hlod.status } elseif ('${{ inputs.build_hlod }}' -eq 'true') { 'NOT_RUN_OR_FAILED' } else { 'NOT_REQUESTED' }
+             hlod_commandlet_status = if ($hlod) { $hlod.status } elseif ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.build_hlod }}' -eq 'true') { 'NOT_RUN_OR_FAILED' } else { 'NOT_REQUESTED' }
             collision_physics_runtime = 'NOT_RUN'
             navmesh_bake_runtime = 'NOT_RUN'
             world_partition_streaming_runtime = 'NOT_RUN'
             two_client_dedicated_server_runtime = 'NOT_RUN'
             players_500_ccu_runtime = 'NOT_RUN'
-            warnings = @(
-              'No DEM/DTM was configured unless a source GeoTIFF was supplied to the isolated Windows runner.',
-              'Landscape heightmap generation is not equivalent to Landscape import.',
-              'HLOD commandlet completion is not equivalent to visual proxy/streaming acceptance.'
-            )
+             warnings = @(
+               'Copernicus GLO-30/GLO-90 is a DSM: buildings and vegetation influence elevations; it is not a bare-earth DTM.',
+               'A generated heightmap is not the same as a created/imported Landscape actor. Landscape actor import remains a separate Editor acceptance gate.',
+               'HLOD commandlet completion is not equivalent to visual proxy/streaming acceptance.',
+               'Collision/physics, NavMesh bake, World Partition PIE streaming, two-client server runtime and 500-CCU load tests remain separate gates.'
+             )
           }
           $summary | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $qa 'ridge_saburtalo_ue58_acceptance.json') -Encoding UTF8
           $summary | ConvertTo-Json -Depth 10 | Write-Host
@@ -218,11 +222,16 @@ jobs:
             RIDGE_GIS/Data/QA/ridge_ue58_build_report.json
             RIDGE_GIS/Data/QA/ue58_build_logs/*.log
             RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation_native.json
+             RIDGE_GIS/Data/QA/ridge_saburtalo_native_source_manifest.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_ue58_acceptance.json
             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png
             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json
+             RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
+             RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json
+             RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
             Content/Maps/Saburtalo_Blockout/SB_Blockout_01.umap
             Content/WorldPartition/HLODLayers/HLOD_Saburtalo_Simplified.uasset
             Saved/Logs/RIDGE_HLOD/*.log
@@ -247,11 +256,11 @@ jobs:
                 '## Saburtalo UE 5.8 native acceptance',
                 '',
                 'Workflow run: ' + runUrl,
-                'GIS source workflow run: ' + (context.payload.inputs?.gis_workflow_run_id || 'see workflow inputs'),
+                'This workflow builds its own OSM + Copernicus DSM source package; source workflow run: ' + context.runId,
                 '',
                 'Inspect artifact ridge-saburtalo-ue58-acceptance for UBT/UHT logs, GIS extent preflight, Editor import report, optional HLOD commandlet evidence and the machine-readable acceptance summary.',
                 '',
-                'The summary keeps Landscape import (unless a local DEM/DTM was configured), physics, NavMesh, runtime streaming, two-client networking and 500 CCU as separate gates.'
+                'The summary records the DSM source resolution. Landscape actor import, physics, NavMesh, runtime streaming, two-client networking and 500 CCU remain separately gated.'
               ].join('\n');
               await github.rest.issues.createComment({ owner, repo, issue_number: pull.number, body });
             }
