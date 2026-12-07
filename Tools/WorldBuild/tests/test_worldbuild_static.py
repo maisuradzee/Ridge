@@ -34,6 +34,10 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             for item in report["checks_detail"]
         ))
         self.assertTrue(any(
+            item["id"] == "terrain_import_preflight_tool" and item["status"] == "PASS"
+            for item in report["checks_detail"]
+        ))
+        self.assertTrue(any(
             item["id"] == "osm_api_bbox_fallback" and item["status"] == "PASS"
             for item in report["checks_detail"]
         ))
