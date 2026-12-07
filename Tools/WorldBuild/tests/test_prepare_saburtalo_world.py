@@ -268,7 +268,7 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
           <node id="2" lat="41.1" lon="44.1"/>
           <node id="3" lat="41.2" lon="44.2"/>
           <node id="4" lat="41.3" lon="44.3"/>
-          <way id="10">
+          <way id="10" version="2">
             <nd ref="2"/><nd ref="3"/><nd ref="4"/>
             <tag k="highway" v="residential"/>
           </way>
@@ -288,13 +288,16 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
 
         with mock.patch.object(
             worldbuild.urllib.request, "urlopen", return_value=FakeResponse()
-        ):
+        ) as urlopen, mock.patch.object(worldbuild.time, "sleep"):
             raw = worldbuild.fetch_osm_api_map({
                 "west": 44.0, "south": 41.0, "east": 44.4, "north": 41.4
             })
 
-        self.assertEqual(raw["fetch_mode"], "osm_api_map")
+        self.assertEqual(urlopen.call_count, 16)
+        self.assertEqual(raw["fetch_mode"], "osm_api_map_tiled")
         self.assertEqual(raw["osm3s"]["timestamp_osm_base"], "2026-12-07T00:00:00Z")
+        self.assertEqual(raw["osm_api_tile_count"], 16)
+        self.assertEqual(raw["osm_api_tile_grid"], [4, 4])
         self.assertEqual(raw["osm_api_incomplete_ways"], 1)
         nodes = [item for item in raw["elements"] if item["type"] == "node"]
         ways = [item for item in raw["elements"] if item["type"] == "way"]
@@ -307,7 +310,6 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
             {"lat": 41.2, "lon": 44.2},
             {"lat": 41.3, "lon": 44.3},
         ])
-
     def test_official_osm_api_fallback_rejects_oversized_bbox(self) -> None:
         with self.assertRaises(ValueError):
             worldbuild.fetch_osm_api_map({
