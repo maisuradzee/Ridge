@@ -1,6 +1,12 @@
 name: RIDGE Saburtalo GIS + DSM Data Package
 
 on:
+  push:
+    branches:
+      - codex/ridge-saburtalo-worldbuild
+    paths:
+      - '.github/workflows/ridge-saburtalo-gis-build.yml'
+      - 'Tools/WorldBuild/**'
   workflow_dispatch:
 
 permissions:
