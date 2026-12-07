@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -259,6 +260,59 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         query = worldbuild.overpass_query(self.manifest["area_of_interest"])
         self.assertIn("out geom;", query)
         self.assertNotIn("out body center geom;", query)
+
+    def test_official_osm_api_map_reconstructs_tagged_nodes_and_full_way_geometry(self) -> None:
+        xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <osm version="0.6" generator="test" timestamp="2026-12-07T00:00:00Z">
+          <node id="1" lat="41.0" lon="44.0"><tag k="natural" v="tree"/></node>
+          <node id="2" lat="41.1" lon="44.1"/>
+          <node id="3" lat="41.2" lon="44.2"/>
+          <node id="4" lat="41.3" lon="44.3"/>
+          <way id="10">
+            <nd ref="2"/><nd ref="3"/><nd ref="4"/>
+            <tag k="highway" v="residential"/>
+          </way>
+          <way id="11">
+            <nd ref="3"/><nd ref="999"/>
+            <tag k="highway" v="service"/>
+          </way>
+        </osm>"""
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return xml
+
+        with mock.patch.object(
+            worldbuild.urllib.request, "urlopen", return_value=FakeResponse()
+        ):
+            raw = worldbuild.fetch_osm_api_map({
+                "west": 44.0, "south": 41.0, "east": 44.4, "north": 41.4
+            })
+
+        self.assertEqual(raw["fetch_mode"], "osm_api_map")
+        self.assertEqual(raw["osm3s"]["timestamp_osm_base"], "2026-12-07T00:00:00Z")
+        self.assertEqual(raw["osm_api_incomplete_ways"], 1)
+        nodes = [item for item in raw["elements"] if item["type"] == "node"]
+        ways = [item for item in raw["elements"] if item["type"] == "way"]
+        self.assertEqual(len(nodes), 1)
+        self.assertEqual(nodes[0]["id"], 1)
+        self.assertEqual(len(ways), 1)
+        self.assertEqual(ways[0]["id"], 10)
+        self.assertEqual(ways[0]["geometry"], [
+            {"lat": 41.1, "lon": 44.1},
+            {"lat": 41.2, "lon": 44.2},
+            {"lat": 41.3, "lon": 44.3},
+        ])
+
+    def test_official_osm_api_fallback_rejects_oversized_bbox(self) -> None:
+        with self.assertRaises(ValueError):
+            worldbuild.fetch_osm_api_map({
+                "west": 0, "south": 0, "east": 1, "north": 1
+            })
 
     def test_overpass_endpoint_fallbacks_include_current_global_mirrors(self) -> None:
         self.assertIn("https://overpass.private.coffee/api/interpreter", worldbuild.OVERPASS_ENDPOINTS)
