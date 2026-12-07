@@ -13,16 +13,18 @@ class SaburtaloGISWorkflowTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.source = WORKFLOW.read_text(encoding="utf-8")
 
-    def test_large_overpass_fetch_is_manual_only(self) -> None:
+    def test_large_overpass_fetch_runs_only_on_worldbuild_branch_or_manual_dispatch(self) -> None:
         self.assertIn("workflow_dispatch:", self.source)
+        self.assertIn("\\n  push:", self.source)
+        self.assertIn("codex/ridge-saburtalo-worldbuild", self.source)
+        self.assertIn("Tools/WorldBuild/**", self.source)
         self.assertNotIn("\\n  pull_request:", self.source)
-        self.assertNotIn("\\n  push:", self.source)
 
     def test_workflow_fetches_a_fresh_overpass_snapshot_when_manually_dispatched(self) -> None:
         self.assertIn("prepare_saburtalo_world.py --refresh", self.source)
         self.assertIn("workflow_dispatch:", self.source)
         self.assertNotIn("\\n  pull_request:", self.source)
-        self.assertNotIn("\\n  push:", self.source)
+        self.assertIn("\\n  push:", self.source)
 
     def test_package_is_independently_validated(self) -> None:
         self.assertIn("validate_world_package.py", self.source)
