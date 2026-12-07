@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+
+import numpy as np
+from rasterio.io import MemoryFile
+from rasterio.transform import from_origin
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -35,6 +39,55 @@ class CopernicusSaburtaloTileTests(unittest.TestCase):
             dem.copernicus_tile_name(-1.2, -0.2, 10),
             "Copernicus_DSM_COG_10_S02_00_W001_00_DEM",
         )
+
+    def test_dem_tile_must_cover_aoi_and_have_valid_corner_probes(self):
+        bbox = {
+            "west": 44.728, "south": 41.708,
+            "east": 44.794, "north": 41.758,
+        }
+        with MemoryFile() as memory:
+            with memory.open(
+                driver="GTiff", height=100, width=100, count=1,
+                dtype="float32", crs="EPSG:4326",
+                transform=from_origin(44.0, 42.0, 0.01, 0.01),
+                nodata=-9999.0,
+            ) as dataset:
+                dataset.write(np.full((100, 100), 455.0, dtype=np.float32), 1)
+                report = dem.validate_raster_coverage(dataset, bbox)
+                self.assertEqual(report["coverage"], "AOI_BOUNDS_AND_5_PROBES_PASS")
+                self.assertEqual(report["valid_probe_count"], 5)
+
+    def test_dem_tile_with_nodata_samples_is_rejected(self):
+        bbox = {
+            "west": 44.728, "south": 41.708,
+            "east": 44.794, "north": 41.758,
+        }
+        with MemoryFile() as memory:
+            with memory.open(
+                driver="GTiff", height=100, width=100, count=1,
+                dtype="float32", crs="EPSG:4326",
+                transform=from_origin(44.0, 42.0, 0.01, 0.01),
+                nodata=-9999.0,
+            ) as dataset:
+                dataset.write(np.full((100, 100), -9999.0, dtype=np.float32), 1)
+                with self.assertRaises(ValueError):
+                    dem.validate_raster_coverage(dataset, bbox)
+
+    def test_dem_tile_that_does_not_cover_aoi_is_rejected(self):
+        bbox = {
+            "west": 44.728, "south": 41.708,
+            "east": 44.794, "north": 41.758,
+        }
+        with MemoryFile() as memory:
+            with memory.open(
+                driver="GTiff", height=50, width=50, count=1,
+                dtype="float32", crs="EPSG:4326",
+                transform=from_origin(44.0, 42.0, 0.01, 0.01),
+                nodata=-9999.0,
+            ) as dataset:
+                dataset.write(np.full((50, 50), 455.0, dtype=np.float32), 1)
+                with self.assertRaises(ValueError):
+                    dem.validate_raster_coverage(dataset, bbox)
 
     def test_invalid_resolution_is_rejected(self):
         with self.assertRaises(ValueError):
