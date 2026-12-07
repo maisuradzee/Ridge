@@ -39,6 +39,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     helper_path = root / "Tools/WorldBuild/mesh_geometry.py"
     prepare_path = root / "Tools/WorldBuild/prepare_saburtalo_world.py"
     terrain_path = root / "Tools/WorldBuild/build_saburtalo_heightmap.py"
+    terrain_preflight_path = root / "Tools/WorldBuild/validate_saburtalo_terrain.py"
     dem_download_path = root / "Tools/WorldBuild/download_saburtalo_dem.py"
     package_validator_path = root / "Tools/WorldBuild/validate_world_package.py"
 
@@ -134,6 +135,7 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
     helper = read(helper_path)
     prepare = read(prepare_path)
     terrain = read(terrain_path)
+    terrain_preflight = read(terrain_preflight_path)
     dem_download = read(dem_download_path)
     package_validator = read(package_validator_path)
     add("mesh_geometry_helper_exists", bool(helper), "Standalone tested polygon and road mesh helpers")
@@ -281,6 +283,13 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "sha256_file" in dem_download and
         "EGM2008" in dem_download,
         "Copernicus GLO-30/GLO-90 downloader verifies raster CRS, AOI coverage, elevation probes and records SHA-256/source resolution")
+    add("terrain_import_preflight_tool",
+        bool(terrain_preflight) and
+        "def validate_terrain_contract" in terrain_preflight and
+        "heightmap_16bit_grayscale" in terrain_preflight and
+        "elevation_source_sha256_consistent" in terrain_preflight and
+        "heightmap_xy_z_transform" in terrain_preflight,
+        "Terrain preflight verifies 16-bit heightmap format, Landscape transforms and same-raster SHA-256 provenance")
     add("landscape_grid_vertex_alignment",
         "def landscape_grid_parameters" in terrain and
         "expand_projected_bounds" in terrain and
