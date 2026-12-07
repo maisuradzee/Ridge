@@ -1,4 +1,4 @@
-name: RIDGE Saburtalo GIS Data Package
+name: RIDGE Saburtalo GIS + DSM Data Package
 
 on:
   workflow_dispatch:
@@ -35,10 +35,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r Tools/WorldBuild/requirements.txt
 
-      - name: Prepare Saburtalo OSM package
+      - name: Download Copernicus GLO-30 DSM with explicit GLO-90 fallback
         run: |
-          python Tools/WorldBuild/prepare_saburtalo_world.py --refresh
+          python Tools/WorldBuild/download_saburtalo_dem.py --output RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
 
+      - name: Prepare Saburtalo OSM package and sample the same DSM
+        run: |
+          python Tools/WorldBuild/prepare_saburtalo_world.py --refresh --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --elevation-model DSM
+
+      - name: Produce buffered 2017 x 2017 Landscape heightmap
+        run: |
+          python Tools/WorldBuild/build_saburtalo_heightmap.py --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --surface-model-kind DSM
       - name: Validate generated package
         run: |
           python Tools/WorldBuild/validate_world_package.py \
@@ -60,6 +67,10 @@ jobs:
           from pathlib import Path
           paths = [
               Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json"),
+              Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif"),
+              Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json"),
+              Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png"),
+              Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json"),
               Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson"),
               Path("RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json"),
               Path("RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json"),
@@ -82,6 +93,10 @@ jobs:
           name: ridge-saburtalo-gis-package
           path: |
             RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json
             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
             RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json
@@ -109,6 +124,8 @@ jobs:
             const build = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json');
             const qa = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json');
             const extent = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json');
+            const dem = readJson('RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json');
+            const height = readJson('RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json');
             const body = [
               '<!-- RIDGE_SABURTALO_GIS_BUILD -->',
               '## Saburtalo GIS package build',
@@ -127,10 +144,11 @@ jobs:
               extent ? `- Extent status: **${extent.status}**\n- Local bounds: \`${JSON.stringify(extent.package_local_bounds_m)}\`\n- Outside-AOI vertices: **${extent.vertices_outside_aoi ?? 'not reported'}**\n- Centroid tiles outside AOI grid: **${extent.occupied_feature_centroid_tiles_outside_aoi_grid ?? 'not reported'}**\n- Warnings: **${extent.warnings?.length ?? 0}**` : 'Import extent preflight was not produced.',
               '',
               '### Elevation limitation',
-              'This workflow currently builds the OSM vector package without a local DEM/DTM GeoTIFF. The package must therefore remain labelled as having no sampled elevations; it is not terrain-ready.',
+              dem ? `- Elevation source: **${dem.selected_dataset}** (${dem.source_resolution_m} m), labelled **${dem.surface_model_kind}**\n- SHA-256: \`${dem.sha256}\`` : 'Copernicus DSM download did not complete.',
+              height ? `- Heightmap: **${height.status}**\n- Dimensions: `${height.dimensions?.join(' x ')}`\n- Coverage: **${height.coverage}**` : 'Landscape heightmap was not produced.',
               '',
               '### Artifact',
-              'Expected artifact: `ridge-saburtalo-gis-package` (OSM source cache, generated GeoJSON, validation reports and SHA-256 manifest).',
+              'Artifact includes the raw OSM source, Copernicus DSM + metadata, generated GeoJSON and heightmap, validation reports and SHA-256 manifest.',
               '',
               'This is GIS data-package verification only; it does not perform UE 5.8 UBT/UHT, Editor import, Landscape, collision, NavMesh, HLOD or streaming validation.'
             ].join('\n');
