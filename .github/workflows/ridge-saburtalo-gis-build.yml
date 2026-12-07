@@ -85,6 +85,7 @@ jobs:
       - name: Validate Landscape heightmap, transform and source provenance
         run: |
           python Tools/WorldBuild/validate_saburtalo_terrain.py \
+            --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif \
             --heightmap RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png \
             --heightmap-report RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json \
             --dem-source RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json \
