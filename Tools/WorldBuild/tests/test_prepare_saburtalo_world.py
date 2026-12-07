@@ -106,6 +106,22 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertEqual(source, "highway_class_estimate")
         self.assertEqual(fallback, 7.0)
 
+    def test_tagged_osm_nodes_remain_points_not_road_rail_or_waterway_lines(self) -> None:
+        for tags in (
+            {"highway": "traffic_signals"},
+            {"highway": "crossing"},
+            {"highway": "street_lamp"},
+            {"railway": "signal"},
+            {"railway": "level_crossing"},
+            {"waterway": "waterfall"},
+            {"natural": "peak"},
+        ):
+            with self.subTest(tags=tags):
+                self.assertEqual(worldbuild.classify(tags, True, False), "poi")
+        self.assertEqual(worldbuild.classify({"natural": "tree"}, True, False), "tree")
+        self.assertEqual(worldbuild.classify({"highway": "residential"}, False, False), "road")
+        self.assertEqual(worldbuild.classify({"railway": "rail"}, False, False), "rail")
+
     def test_classifier_keeps_railway_stations_as_pois(self) -> None:
         self.assertEqual(
             worldbuild.classify({"railway": "station"}, True, False),
