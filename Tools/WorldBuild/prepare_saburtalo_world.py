@@ -595,12 +595,26 @@ def build_feature(
     }
 
 
-def assign_building_base_elevations(features: list[dict[str, Any]]) -> dict[str, Any]:
-    """Assign DTM bases directly; for DSM, infer a cautious base from nearby road samples.
+def read_dem_source_metadata(dem_path: Path | None) -> dict[str, Any]:
+    """Read source provenance emitted by download_saburtalo_dem.py when available."""
+    if dem_path is None:
+        return {}
+    sidecar = dem_path.with_suffix(".json")
+    if not sidecar.is_file():
+        return {}
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    if payload.get("schema") != "ridge.saburtalo.dem-source.v1":
+        return {}
+    return payload
 
-    Copernicus GLO-30 is a DSM. A building footprint sample can describe a roof,
-    not the ground. Nearby road samples are used only as a coarse fallback and
-    are explicitly tagged as estimates. A survey-grade DTM remains preferred.
+
+def assign_building_base_elevations(features: list[dict[str, Any]]) -> dict[str, Any]:
+    """Assign DTM bases directly; infer a cautious road-relative base for DSM.
+
+    Copernicus GLO-30 and GLO-90 are DSM products. A building footprint sample
+    can describe a roof, not the ground. Nearby road samples are used only as a
+    coarse fallback and are explicitly tagged as estimates. A survey-grade DTM
+    remains preferred.
     """
     cell_size = 128.0
     road_grid: dict[tuple[int, int], list[tuple[float, float, float]]] = defaultdict(list)
@@ -845,6 +859,15 @@ def main() -> int:
     if args.self_test:
         run_self_test(manifest)
         return 0
+    try:
+        dem_source_metadata = read_dem_source_metadata(args.dem)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"Could not read DEM provenance sidecar: {exc}") from exc
+    if dem_source_metadata and dem_source_metadata.get("surface_model_kind") != args.elevation_model:
+        raise SystemExit(
+            "DEM sidecar surface_model_kind does not match --elevation-model; "
+            "do not relabel a DSM as a DTM or vice versa."
+        )
 
     raw_path = args.raw or (ROOT / manifest["build"]["raw_cache"])
     output_path = args.output or (ROOT / manifest["build"]["world_package"])
@@ -960,6 +983,12 @@ def main() -> int:
             "height_estimates_are_not_survey_data": True,
             "surface_elevation_source": str(args.dem) if args.dem else "not_sampled",
             "surface_model_kind": args.elevation_model if args.dem else "not_available",
+            "elevation_source": dem_source_metadata.get("selected_dataset") or dem_source_metadata.get("source"),
+            "elevation_source_resolution_m": dem_source_metadata.get("source_resolution_m"),
+            "elevation_source_sha256": dem_source_metadata.get("sha256"),
+            "elevation_vertical_datum": dem_source_metadata.get("vertical_datum"),
+            "elevation_adapted_data_notice": dem_source_metadata.get("adapted_data_notice"),
+            "elevation_required_disclaimer": dem_source_metadata.get("required_disclaimer"),
             "building_base_elevation_policy": "DTM_direct_or_nearby_road_surface_estimate_for_DSM",
         },
         "features": features,
@@ -987,6 +1016,10 @@ def main() -> int:
             1 for f in features if str(f["properties"].get("surface_elevation_source", "")).startswith("declared_")
         ),
         "surface_model_kind": args.elevation_model if args.dem else "not_available",
+        "elevation_source": dem_source_metadata.get("selected_dataset") or dem_source_metadata.get("source"),
+        "elevation_resolution_m": dem_source_metadata.get("source_resolution_m"),
+        "elevation_vertical_datum": dem_source_metadata.get("vertical_datum"),
+        "elevation_source_sha256": dem_source_metadata.get("sha256"),
         **building_base_summary,
         **entrance_summary,
         "world_clip_bounds_local_m": clip_bounds,
@@ -1000,7 +1033,14 @@ def main() -> int:
             "Estimated building heights and road widths are visual proxies, not survey measurements.",
             "The AOI is a gameplay authoring rectangle, not an official administrative boundary.",
             "Terrain, materials, building interiors, navigation and runtime behavior are separate acceptance gates.",
-            "Copernicus GLO-30 is a DSM and includes buildings/vegetation; do not treat it as bare-earth ground truth.",
+            (
+                f"{dem_source_metadata.get('selected_dataset') or 'The declared DSM'} is a Digital Surface Model "
+                "and includes buildings/vegetation; do not treat it as bare-earth ground truth."
+                if args.dem and args.elevation_model == "DSM" else
+                "The declared DTM must be verified as bare-earth, correctly dated and vertically referenced."
+                if args.dem and args.elevation_model == "DTM" else
+                "No DEM/DTM source has been applied."
+            ),
             "Building bases on DSM are approximated from nearby road surface samples; these are not surveyed foundation elevations.",
             "For final road crowns, building pads, stairs and ramps, supply a survey-grade DTM and pass --elevation-model DTM.",
             "No --dem means elevation samples are not attached; the UE greybox uses a flat zero-height placeholder."
