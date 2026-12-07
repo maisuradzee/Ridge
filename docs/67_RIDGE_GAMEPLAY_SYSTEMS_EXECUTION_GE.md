@@ -156,11 +156,11 @@ Source-quality notes:
 
 **Terrain remains a separate blocked gate:** the OSM vector package has zero elevation samples and correctly records `surface_model_kind=not_available`. No Landscape-ready heightmap was produced. Supply a verified DSM/DTM GeoTIFF; prefer bare-earth DTM for final ground placement.
 
-### Public Overpass service policy
+### Public OSM source policy
 
-The GIS workflow is now **manual-dispatch only**. It must not fetch a new city-wide snapshot on every PR commit, because public Overpass instances have finite capacity and may return 429/502/504 during high load. The successful snapshot and artifact remain available until **2027-01-01**. New snapshots should be requested only when needed, and at most one fetch should be active at a time.
+The GIS+DSM workflow is triggered by changes in `codex/ridge-saburtalo-worldbuild` under `.github/workflows/ridge-saburtalo-gis-build.yml` and `Tools/WorldBuild/**`, or by manual dispatch. It does not run a new city-wide fetch on every PR commit. A concurrency lock prevents overlapping GIS downloads. Public Overpass mirrors may still return 429/502/504; the workflow then uses a bounded 4×4 official OSM API bbox fallback, validates the derived package before accepting it, and falls back to the last QA-verified snapshot if the live fetch or validator fails.
 
-A subsequent retry on 2026-12-02 received 504/504/502 from the three public mirrors. This is a service availability result, not a GeoJSON validation failure; it does not invalidate the earlier successful artifact.
+The official OSM API tiled fallback has no single immutable timestamp across all 16 requests; reports therefore preserve the fetch mode and warn when a common OSM snapshot timestamp is unavailable. The most recent successful Overpass source did provide a timestamp. Each artifact stores raw OSM inputs and SHA-256 checksums.
 
 ## უახლესი GIS artifact და import extent preflight — 2026-12-02
 
@@ -213,8 +213,19 @@ This reduces unbounded import growth from long OSM crossing ways. It does not re
 - Checks pixel-centre/vertex alignment and north-to-south row metadata.
 - Cross-checks DSM/DTM label, GLO-90/WorldDEM-90 product, resolution, vertical datum, attribution/disclaimer and source hash between sidecar, heightmap report and GeoJSON.
 - Recalculates the actual GeoTIFF SHA-256 from the file bytes, rather than trusting the sidecar value alone.
-- The preflight is now wired into both the GIS+DSM workflow and the native UE 5.8 workflow. The latest GIS artifact build that includes this new gate is running; no PASS is claimed for that not-yet-completed run.
+- The preflight is wired into both the GIS+DSM workflow and the native UE 5.8 workflow.
+- The native acceptance workflow remains manual and requires the isolated `ridge-ue58` Windows runner. No UBT/UHT, Editor import, Landscape actor, collision, NavMesh, HLOD proxy or multiplayer runtime PASS is claimed until this runner produces native evidence.
 
-**Latest static source CI:** run `47883947357` on commit `5b33135860d206585c2feacf193ecbc84affa9f9` — **56/56 static checks PASS; 117/117 Python tests PASS**.
+**Latest verified GIS + DSM build (2026-12-07):** GitHub Actions run `47885296190`, artifact ID `16087449301`, commit `079eca523cc4c0d28623fb7b6c68137063425990`.
+- OSM source mode: `overpass`, timestamp `2026-12-07T17:59:21Z`; **45,823** processed features / **45,823** unique OSM identities.
+- Elevation source: **Copernicus GLO-90 / WorldDEM-90 DSM**, **90 m** nominal source spacing, vertical datum EGM2008. GLO-30 Public tile for this 1° cell returned HTTP 404, so the documented fallback was used.
+- All 45,823 features have DSM elevation samples from the same GeoTIFF used to produce the heightmap.
+- Heightmap: **2017×2017**, 16-bit unsigned grayscale PNG, 4,068,289/4,068,289 valid samples (**100% coverage**), elevation range **410.508 m**.
+- Terrain import preflight: **PASS 15/15**, **0 failed**. The actual GeoTIFF SHA-256 `e97ed35b1c879eb54a13810a6254a69d1b8969175db31fd16fdc29dc3c01a3f1` matches the sidecar, heightmap report and GeoJSON. Projected/local bounds, 512 m clip buffer, X/Y/Z scale, actor Z and pixel-centre/vertex alignment all passed.
+- Package validator: **PASS_WITH_WARNINGS**, **0 errors**. The remaining warning is that DSM heights are surface elevations, not bare-earth ground truth.
+- Import extent: **REVIEW_REQUIRED**. There are 5,673 source vertices outside the AOI, 1,739 outside the buffered world rectangle and 16 long features over 2 km. A separate buffered-edge analysis identifies **25** road/rail/waterway features touching or crossing the clip rectangle: **11 roads, 9 railways, 5 waterways** (10 north, 7 south, 8 west; none east). These are candidates for UE visual route-continuity review; they do not prove a broken route because the importer clips generated triangles to the world rectangle.
+- All **10** files in the artifact's SHA-256 manifest were verified against the downloaded ZIP. Artifact URL: https://github.com/maisuradzee/Ridge/actions/runs/47885296190.
+
+**Latest branch static CI:** push run `47885325753` and PR run `47885336147` on commit `a527276235ed1e99e92dc795c37c786549f0573c` — **56/56 static checks PASS; 118/118 Python tests PASS**.
 
 **Still not accepted:** a generated heightmap is not a Landscape actor. The actual UE 5.8 Landscape import, row orientation in the Editor, road/terrain visual alignment, collision and physics, NavMesh bake, HLOD proxy assets, PIE streaming, two-client Dedicated Server and 500-CCU runtime tests still require the isolated Windows UE 5.8 runner. The current workflow must keep these as NOT_RUN until it produces native evidence.
