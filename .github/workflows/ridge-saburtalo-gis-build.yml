@@ -189,7 +189,7 @@ jobs:
               qa ? `- Validation: **${qa.status}**\n- Features: **${qa.feature_count}**\n- Errors: **${qa.errors?.length ?? 0}**\n- Warnings: **${qa.warnings?.length ?? 0}**` : 'Validation report was not produced.',
               '',
               '### Import extent preflight',
-              extent ? `- Extent status: **${extent.status}**\n- Local bounds: \`${JSON.stringify(extent.package_local_bounds_m)}\`\n- Outside-AOI vertices: **${extent.vertices_outside_aoi ?? 'not reported'}**\n- Centroid tiles outside AOI grid: **${extent.occupied_feature_centroid_tiles_outside_aoi_grid ?? 'not reported'}**\n- Warnings: **${extent.warnings?.length ?? 0}**` : 'Import extent preflight was not produced.',
+              extent ? `- Extent status: **${extent.status}**\n- Local bounds: \`${JSON.stringify(extent.package_local_bounds_m)}\`\n- Outside-AOI vertices: **${extent.vertices_outside_aoi ?? 'not reported'}**\n- Centroid tiles outside AOI grid: **${extent.occupied_feature_centroid_tiles_outside_aoi_grid ?? 'not reported'}**\n- Transport boundary crossings: **${extent.transport_boundary_crossing_count ?? 'not reported'}**\n- Crossings by edge: \`${JSON.stringify(extent.transport_boundary_edge_counts)}\`\n- Crossings by category: \`${JSON.stringify(extent.transport_boundary_category_counts)}\`\n- Warnings: **${extent.warnings?.length ?? 0}**` : 'Import extent preflight was not produced.',
               '',
               '### Elevation source',
               dem ? `- Elevation source: **${dem.selected_dataset}** (${dem.source_resolution_m} m), labelled **${dem.surface_model_kind}**\n- SHA-256: \`${dem.sha256}\`` : 'Copernicus DSM download did not complete.',
