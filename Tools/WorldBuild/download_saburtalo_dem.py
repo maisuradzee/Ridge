@@ -67,6 +67,30 @@ def build_candidates(latitude: float, longitude: float) -> list[dict[str, Any]]:
     ]
 
 
+def copernicus_licensing_metadata(resolution_m: int) -> dict[str, str]:
+    """Return the correct product name, derivative notice and disclaimer."""
+    if resolution_m == 30:
+        product = "WorldDEM-30"
+    elif resolution_m == 90:
+        product = "WorldDEM-90"
+    else:
+        raise ValueError("Copernicus DEM resolution must be 30 or 90 metres")
+    notice = (
+        f"produced using Copernicus {product} © DLR e.V. 2010-2014 and "
+        "© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the "
+        "European Union and ESA; all rights reserved."
+    )
+    disclaimer = (
+        f"The organisations in charge of the Copernicus programme by law or by delegation "
+        f"do not incur any liability for any use of the Copernicus {product}."
+    )
+    return {
+        "worlddem_product": product,
+        "adapted_data_notice": notice,
+        "required_disclaimer": disclaimer,
+    }
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -279,16 +303,7 @@ def main() -> int:
     if selected is None:
         raise SystemExit("Could not obtain a public Copernicus elevation tile:\n" + "\n".join(failures))
 
-    worlddem_product = "WorldDEM-30" if selected["resolution_m"] == 30 else "WorldDEM-90"
-    adapted_data_notice = (
-        f"produced using Copernicus {worlddem_product} © DLR e.V. 2010-2014 and "
-        "© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the "
-        "European Union and ESA; all rights reserved."
-    )
-    required_disclaimer = (
-        f"The organisations in charge of the Copernicus programme by law or by delegation "
-        f"do not incur any liability for any use of the Copernicus {worlddem_product}."
-    )
+    licensing = copernicus_licensing_metadata(int(selected["resolution_m"]))
     sidecar = {
         "schema": "ridge.saburtalo.dem-source.v1",
         "downloaded_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -296,10 +311,8 @@ def main() -> int:
         "vertical_datum": "EGM2008 (EPSG:3855)",
         "source": "Copernicus DEM",
         "selected_dataset": selected["dataset"],
-        "worlddem_product": worlddem_product,
+        **licensing,
         "source_resolution_m": selected["resolution_m"],
-        "adapted_data_notice": adapted_data_notice,
-        "required_disclaimer": required_disclaimer,
         "tile_name": selected["tile_name"],
         "download_url": selected["url"],
         "file": str(output),
