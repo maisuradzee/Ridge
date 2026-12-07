@@ -36,6 +36,72 @@ def positions(value: Any) -> Iterable[tuple[float, float]]:
         yield from positions(child)
 
 
+def clip_segment_to_bounds(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    bounds: dict[str, float],
+) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Liang–Barsky clip of a line segment to the buffered world rectangle."""
+    x0, y0 = (float(start[0]), float(start[1]))
+    x1, y1 = (float(end[0]), float(end[1]))
+    xmin = float(bounds["min_x_m"])
+    ymin = float(bounds["min_y_m"])
+    xmax = float(bounds["max_x_m"])
+    ymax = float(bounds["max_y_m"])
+    dx, dy = x1 - x0, y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in (
+        (-dx, x0 - xmin),
+        (dx, xmax - x0),
+        (-dy, y0 - ymin),
+        (dy, ymax - y0),
+    ):
+        if abs(p) < 1e-12:
+            if q < -1e-9:
+                return None
+            continue
+        ratio = q / p
+        if p < 0:
+            t0 = max(t0, ratio)
+        else:
+            t1 = min(t1, ratio)
+        if t0 - t1 > 1e-12:
+            return None
+    return (
+        (x0 + t0 * dx, y0 + t0 * dy),
+        (x0 + t1 * dx, y0 + t1 * dy),
+    )
+
+
+def transport_boundary_edges(
+    points: list[tuple[float, float]],
+    bounds: dict[str, float],
+    tolerance_m: float = 0.05,
+) -> list[str]:
+    """Find the buffered rectangle edges touched by the clipped transport line."""
+    touched: set[str] = set()
+    edges = {
+        "west": float(bounds["min_x_m"]),
+        "east": float(bounds["max_x_m"]),
+        "south": float(bounds["min_y_m"]),
+        "north": float(bounds["max_y_m"]),
+    }
+    for start, end in zip(points, points[1:]):
+        clipped = clip_segment_to_bounds(start, end, bounds)
+        if clipped is None:
+            continue
+        for x, y in clipped:
+            if abs(x - edges["west"]) <= tolerance_m:
+                touched.add("west")
+            if abs(x - edges["east"]) <= tolerance_m:
+                touched.add("east")
+            if abs(y - edges["south"]) <= tolerance_m:
+                touched.add("south")
+            if abs(y - edges["north"]) <= tolerance_m:
+                touched.add("north")
+    return sorted(touched)
+
+
 def project_aoi_local_bounds(manifest: dict[str, Any]) -> dict[str, float]:
     try:
         from pyproj import Transformer
@@ -115,6 +181,9 @@ def analyze_import_extent(
     building_count = 0
     attached_entrances = 0
     long_features: list[dict[str, Any]] = []
+    transport_boundary_crossings: list[dict[str, Any]] = []
+    transport_boundary_edge_counts: Counter[str] = Counter()
+    transport_boundary_category_counts: Counter[str] = Counter()
     global_min_x = float("inf")
     global_min_y = float("inf")
     global_max_x = float("-inf")
@@ -209,6 +278,25 @@ def analyze_import_extent(
         if tile not in expected_aoi_tiles:
             outside_centroid_tiles.add(tile)
 
+        if category in {"road", "rail", "waterway"} and clip_bounds is not None and len(points) >= 2:
+            boundary_edges = transport_boundary_edges(points, clip_bounds)
+            if boundary_edges:
+                for edge in boundary_edges:
+                    transport_boundary_edge_counts[edge] += 1
+                transport_boundary_category_counts[category] += 1
+                transport_boundary_crossings.append({
+                    "category": category,
+                    "osm_type": identity[0],
+                    "osm_id": identity[1],
+                    "boundary_edges": boundary_edges,
+                    "bbox_local_m": [
+                        round(feature_min_x, 3), round(feature_min_y, 3),
+                        round(feature_max_x, 3), round(feature_max_y, 3),
+                    ],
+                    "span_m": round(max(feature_max_x - feature_min_x, feature_max_y - feature_min_y), 3),
+                    "outside_buffer_vertices": outside_world_clip_vertices,
+                })
+
         width = feature_max_x - feature_min_x
         height = feature_max_y - feature_min_y
         span = max(width, height)
@@ -255,6 +343,11 @@ def analyze_import_extent(
             "No elevation samples are attached. The procedural map will use a flat Z fallback; "
             "Landscape is not terrain-ready."
         )
+    if transport_boundary_crossings:
+        warnings.append(
+            f"{len(transport_boundary_crossings)} road/rail/waterway features touch or cross "
+            "the buffered world boundary; review their generated clip endpoints for route continuity."
+        )
     if duplicate_identities:
         warnings.append("Duplicate OSM identities were detected in the feature list.")
     if features_missing_local_geometry:
@@ -299,6 +392,13 @@ def analyze_import_extent(
         "occupied_feature_centroid_tile_count": len(occupied_centroid_tiles),
         "occupied_feature_centroid_tiles_outside_aoi_grid": len(outside_centroid_tiles),
         "outside_centroid_tile_keys": [list(item) for item in sorted(outside_centroid_tiles)],
+        "transport_boundary_crossing_count": len(transport_boundary_crossings),
+        "transport_boundary_edge_counts": dict(transport_boundary_edge_counts),
+        "transport_boundary_category_counts": dict(transport_boundary_category_counts),
+        "transport_boundary_crossings": sorted(
+            transport_boundary_crossings,
+            key=lambda item: (item["category"], item["osm_type"], item["osm_id"]),
+        )[:250],
         "long_feature_count_over_2km": len(long_features),
         "long_features_over_2km": sorted(long_features, key=lambda item: item["span_m"], reverse=True)[:25],
         "warnings": warnings,
@@ -338,6 +438,9 @@ def main() -> int:
         "vertices_outside_aoi": report.get("vertices_outside_aoi"),
         "source_vertices_outside_world_clip_bounds": report.get("source_vertices_outside_world_clip_bounds"),
         "world_clip_bounds_local_m": report.get("world_clip_bounds_local_m"),
+        "transport_boundary_crossing_count": report.get("transport_boundary_crossing_count"),
+        "transport_boundary_edge_counts": report.get("transport_boundary_edge_counts"),
+        "transport_boundary_category_counts": report.get("transport_boundary_category_counts"),
         "long_feature_count_over_2km": report.get("long_feature_count_over_2km"),
         "warnings": report.get("warnings", []),
         "report": str(args.report),
