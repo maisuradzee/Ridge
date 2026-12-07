@@ -1,0 +1,221 @@
+name: RIDGE Saburtalo GIS + DSM Data Package
+
+on:
+  push:
+    branches:
+      - codex/ridge-saburtalo-worldbuild
+    paths:
+      - '.github/workflows/ridge-saburtalo-gis-build.yml'
+      - 'Tools/WorldBuild/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: ridge-saburtalo-gis-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-gis-package:
+    name: Fetch OSM, build GeoJSON and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Tools/WorldBuild/requirements.txt
+
+      - name: Install GIS tooling
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r Tools/WorldBuild/requirements.txt
+
+      - name: Download Copernicus GLO-30 DSM with explicit GLO-90 fallback
+        run: |
+          python Tools/WorldBuild/download_saburtalo_dem.py --output RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
+
+      - name: Try fresh OSM Overpass and official OSM API sources, then validate the package
+        id: live_osm
+        continue-on-error: true
+        run: |
+          python Tools/WorldBuild/prepare_saburtalo_world.py --refresh --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --elevation-model DSM
+          python Tools/WorldBuild/validate_world_package.py --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson --report RIDGE_GIS/Data/QA/ridge_saburtalo_live_package_validation.json
+
+      - name: Restore the last QA-verified OSM snapshot if live OSM endpoints are unavailable
+        if: steps.live_osm.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          name: ridge-saburtalo-gis-package
+          run-id: 47880977741
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          path: _osm_fallback
+
+      - name: Rebuild GIS package from the retained verified OSM snapshot
+        if: steps.live_osm.outcome == 'failure'
+        run: |
+          mkdir -p RIDGE_GIS/Data/WorldBuild/raw
+          cp _osm_fallback/WorldBuild/raw/saburtalo_overpass.json RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json")
+          raw = json.loads(path.read_text(encoding="utf-8"))
+          raw["fetch_mode"] = "retained_verified_snapshot"
+          raw["fallback_snapshot_source_run_id"] = 47880977741
+          path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+          print("Using verified OSM snapshot from workflow run 47880977741")
+          PY
+          python Tools/WorldBuild/prepare_saburtalo_world.py --raw RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --elevation-model DSM
+      - name: Produce buffered 2017 x 2017 Landscape heightmap
+        run: |
+          python Tools/WorldBuild/build_saburtalo_heightmap.py --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --surface-model-kind DSM
+
+      - name: Validate Landscape heightmap, transform and source provenance
+        run: |
+          python Tools/WorldBuild/validate_saburtalo_terrain.py \
+            --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif \
+            --heightmap RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png \
+            --heightmap-report RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json \
+            --dem-source RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json \
+            --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson \
+            --report RIDGE_GIS/Data/QA/ridge_saburtalo_terrain_import_preflight.json
+      - name: Validate generated package
+        run: |
+          python Tools/WorldBuild/validate_world_package.py \
+            --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson \
+            --report RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json
+
+      - name: Analyze geometry extent before Unreal import
+        run: |
+          python Tools/WorldBuild/analyze_saburtalo_import_extent.py \
+            --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson \
+            --report RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
+
+      - name: Produce reproducibility manifest
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          paths = [
+              Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json"),
+              Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif"),
+              Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json"),
+              Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png"),
+              Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json"),
+              Path("RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson"),
+              Path("RIDGE_GIS/Data/QA/ridge_saburtalo_terrain_import_preflight.json"),
+              Path("RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json"),
+              Path("RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json"),
+              Path("RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json"),
+          ]
+          result = []
+          for path in paths:
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              result.append({"path": str(path), "size_bytes": path.stat().st_size, "sha256": digest})
+          Path("RIDGE_GIS/Data/QA/ridge_saburtalo_gis_artifact_manifest.json").write_text(
+              json.dumps({"schema":"ridge.saburtalo.gis-artifact-manifest.v1","files":result}, indent=2),
+              encoding="utf-8"
+          )
+          print(json.dumps(result, indent=2))
+          PY
+
+      - name: Upload GIS inputs, derived package and QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridge-saburtalo-gis-package
+          path: |
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
+            RIDGE_GIS/Data/QA/ridge_saburtalo_terrain_import_preflight.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_gis_artifact_manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GIS build evidence to the related pull request
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          BUILD_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const fs = require('fs');
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const sha = context.sha;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const readJson = (path) => {
+              try { return JSON.parse(fs.readFileSync(path, 'utf8')); }
+              catch { return null; }
+            };
+            const build = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json');
+            const qa = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation.json');
+            const extent = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json');
+            const terrain = readJson('RIDGE_GIS/Data/QA/ridge_saburtalo_terrain_import_preflight.json');
+            const dem = readJson('RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json');
+            const height = readJson('RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json');
+            const body = [
+              '<!-- RIDGE_SABURTALO_GIS_BUILD -->',
+              '## Saburtalo GIS package build',
+              '',
+              `Workflow status: **${process.env.BUILD_STATUS}**`,
+              `Commit: \`${sha}\``,
+              `Run: ${runUrl}`,
+              '',
+              '### OSM preparation',
+              build ? `- Package status: **${build.status}**\n- Snapshot timestamp: ${build.osm_snapshot_timestamp ?? 'not reported'}\n- Features: **${build.feature_count}**\n- Categories: \` ${JSON.stringify(build.category_counts)} \`` : 'GIS build report was not produced.',
+              '',
+              '### Independent package validation',
+              qa ? `- Validation: **${qa.status}**\n- Features: **${qa.feature_count}**\n- Errors: **${qa.errors?.length ?? 0}**\n- Warnings: **${qa.warnings?.length ?? 0}**` : 'Validation report was not produced.',
+              '',
+              '### Import extent preflight',
+              extent ? `- Extent status: **${extent.status}**\n- Local bounds: \`${JSON.stringify(extent.package_local_bounds_m)}\`\n- Outside-AOI vertices: **${extent.vertices_outside_aoi ?? 'not reported'}**\n- Centroid tiles outside AOI grid: **${extent.occupied_feature_centroid_tiles_outside_aoi_grid ?? 'not reported'}**\n- Transport boundary crossings: **${extent.transport_boundary_crossing_count ?? 'not reported'}**\n- Crossings by edge: \`${JSON.stringify(extent.transport_boundary_edge_counts)}\`\n- Crossings by category: \`${JSON.stringify(extent.transport_boundary_category_counts)}\`\n- Warnings: **${extent.warnings?.length ?? 0}**` : 'Import extent preflight was not produced.',
+              '',
+              '### Elevation source',
+              dem ? `- Elevation source: **${dem.selected_dataset}** (${dem.source_resolution_m} m), labelled **${dem.surface_model_kind}**\n- SHA-256: \`${dem.sha256}\`` : 'Copernicus DSM download did not complete.',
+              height ? `- Heightmap: **${height.status}**\n- Dimensions: **${height.dimensions?.join(' x ')}**\n- Coverage: **${height.coverage}**` : 'Landscape heightmap was not produced.',
+              terrain ? `- Terrain import preflight: **${terrain.status}** (${terrain.passed}/${terrain.passed + terrain.failed} checks)\n- Source: **${terrain.elevation_source}**, ${terrain.elevation_source_resolution_m} m\n- Same-raster SHA-256: ${terrain.elevation_source_sha256}` : 'Terrain import preflight was not produced.',
+              '',
+              '### Artifact',
+              'Artifact includes the raw OSM source, Copernicus DSM + metadata, generated GeoJSON and heightmap, validation reports and SHA-256 manifest.',
+              '',
+              'This is GIS data-package verification only; it does not perform UE 5.8 UBT/UHT, Editor import, Landscape, collision, NavMesh, HLOD or streaming validation.'
+            ].join('\n');
+            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner, repo, commit_sha: sha
+            });
+            for (const pull of pulls) {
+              const { data: comments } = await github.rest.issues.listComments({
+                owner, repo, issue_number: pull.number, per_page: 100
+              });
+              const existing = comments.find((item) => item.body?.includes('<!-- RIDGE_SABURTALO_GIS_BUILD -->'));
+              if (existing) {
+                await github.rest.issues.updateComment({
+                  owner, repo, comment_id: existing.id, body
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: pull.number, body
+                });
+              }
+            }

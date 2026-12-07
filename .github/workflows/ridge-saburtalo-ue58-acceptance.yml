@@ -1,0 +1,276 @@
+name: RIDGE Saburtalo UE 5.8 Native Build and Import
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_hlod:
+        description: Run World Partition SetupHLODs and BuildHLODs after import
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: ridge-saburtalo-ue58-acceptance
+  cancel-in-progress: false
+
+jobs:
+  native-build-and-import:
+    name: UE 5.8 Game + Editor + Server, GIS import and optional HLOD
+    runs-on: [self-hosted, Windows, X64, ridge-ue58]
+    timeout-minutes: 240
+    steps:
+      - name: Checkout trusted RIDGE WorldBuild branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+
+      - name: Refuse unexpected branch and validate isolated UE 5.8 runner
+        shell: pwsh
+        run: |
+          if ('${{ github.ref }}' -ne 'refs/heads/codex/ridge-saburtalo-worldbuild') {
+            throw 'Run this acceptance workflow only from codex/ridge-saburtalo-worldbuild.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:RIDGE_UE_ROOT)) {
+            throw 'RIDGE_UE_ROOT must be configured on the isolated ridge-ue58 runner.'
+          }
+          $engineRoot = (Resolve-Path -LiteralPath $env:RIDGE_UE_ROOT).Path
+          $versionFile = Join-Path $engineRoot 'Engine\Build\Build.version'
+          $editorCmd = Join-Path $engineRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+          if (!(Test-Path -LiteralPath $versionFile -PathType Leaf)) { throw 'Unreal Build.version was not found.' }
+          if (!(Test-Path -LiteralPath $editorCmd -PathType Leaf)) { throw 'UnrealEditor-Cmd.exe was not found.' }
+          $version = Get-Content -LiteralPath $versionFile -Raw | ConvertFrom-Json
+          if ([int]$version.MajorVersion -ne 5 -or [int]$version.MinorVersion -ne 8) {
+            throw "Expected UE 5.8; found $($version.MajorVersion).$($version.MinorVersion)."
+          }
+          $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (!(Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw 'Visual Studio vswhere.exe not found.' }
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ([string]::IsNullOrWhiteSpace($vs)) { throw 'Visual Studio C++ x64 build tools are not installed.' }
+          Write-Host "UE $($version.MajorVersion).$($version.MinorVersion).$($version.PatchVersion)"
+          Write-Host "Visual Studio: $vs"
+          Write-Host "UE root: $engineRoot"
+
+      - name: Install GIS, raster and coordinate dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r Tools\WorldBuild\requirements.txt
+
+      - name: Download Copernicus GLO-30 DSM with explicit GLO-90 fallback
+        shell: pwsh
+        run: |
+          $dem = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif'
+          python Tools\WorldBuild\download_saburtalo_dem.py --output $dem
+          if ($LASTEXITCODE -ne 0) { throw 'Copernicus DSM download or AOI coverage validation failed.' }
+          $source = Get-Content -LiteralPath 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json' -Raw | ConvertFrom-Json
+          Write-Host "Elevation source: $($source.selected_dataset), $($source.source_resolution_m) m, $($source.surface_model_kind)"
+          if ($source.surface_model_kind -ne 'DSM') { throw 'Copernicus source must remain explicitly labelled DSM.' }
+
+      - name: Build current OSM vectors and sample the same DSM
+        shell: pwsh
+        run: |
+          $dem = 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif'
+          python Tools\WorldBuild\prepare_saburtalo_world.py --refresh --dem $dem --elevation-model DSM
+          if ($LASTEXITCODE -ne 0) { throw 'OSM vector build or DSM elevation sampling failed.' }
+
+      - name: Validate GIS package and geometry extent
+        shell: pwsh
+        run: |
+          python Tools\WorldBuild\validate_world_package.py --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_package_validation_native.json
+          if ($LASTEXITCODE -ne 0) { throw 'Native-machine GIS package validation failed.' }
+          python Tools\WorldBuild\analyze_saburtalo_import_extent.py --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_import_extent_preflight.json
+          if ($LASTEXITCODE -ne 0) { throw 'GIS import extent preflight failed.' }
+
+      - name: Build buffered 2017 x 2017 Landscape heightmap from the matching DSM
+        shell: pwsh
+        run: |
+          python Tools\WorldBuild\build_saburtalo_heightmap.py --dem RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif --surface-model-kind DSM
+          if ($LASTEXITCODE -ne 0) { throw 'Landscape heightmap generation failed.' }
+          $height = Get-Content -LiteralPath 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json' -Raw | ConvertFrom-Json
+          if ($height.dimensions[0] -ne 2017 -or $height.dimensions[1] -ne 2017) { throw 'Expected a 2017 x 2017 heightmap.' }
+          if ($height.coverage -lt 0.90) { throw "Terrain coverage below 90 percent: $($height.coverage)" }
+          $demSource = Get-Content -LiteralPath 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json' -Raw | ConvertFrom-Json
+          Write-Host "Landscape heightmap ready. Source resolution: $($demSource.source_resolution_m) m"
+      - name: Validate Landscape heightmap, transform and shared DSM provenance
+        shell: pwsh
+        run: |
+          python Tools\WorldBuild\validate_saburtalo_terrain.py --dem RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif --heightmap RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.png --heightmap-report RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json --dem-source RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_terrain_import_preflight.json
+          if ($LASTEXITCODE -ne 0) { throw 'Terrain import preflight failed; heightmap/provenance/transform contract did not pass.' }
+          $terrain = Get-Content -LiteralPath 'RIDGE_GIS\Data\QA\ridge_saburtalo_terrain_import_preflight.json' -Raw | ConvertFrom-Json
+          Write-Host "Terrain preflight: $($terrain.status), $($terrain.passed) checks passed"
+
+      - name: Create GIS and elevation source checksum manifest
+        shell: pwsh
+        run: |
+          $files = @(
+            'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_overpass.json',
+            'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif',
+            'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json',
+            'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson',
+            'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.png',
+            'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json'
+            'RIDGE_GIS\Data\QA\ridge_saburtalo_terrain_import_preflight.json'
+          )
+          $entries = foreach ($file in $files) {
+            $hash = Get-FileHash -LiteralPath $file -Algorithm SHA256
+            [pscustomobject]@{ path = $file; size_bytes = (Get-Item -LiteralPath $file).Length; sha256 = $hash.Hash.ToLowerInvariant() }
+          }
+          $manifest = [ordered]@{
+            schema = 'ridge.saburtalo.native-source-manifest.v1'
+            generated_at_utc = [DateTime]::UtcNow.ToString('o')
+            files = @($entries)
+          }
+          $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath 'RIDGE_GIS\Data\QA\ridge_saburtalo_native_source_manifest.json' -Encoding UTF8
+
+      - name: Build RIDGE Game, Editor and Dedicated Server with UBT/UHT
+        shell: pwsh
+        run: |
+          & .\Tools\BotLab\Run-UE58BotLabBuild.ps1 -UnrealRoot $env:RIDGE_UE_ROOT -BuildDedicatedServer
+          if ($LASTEXITCODE -ne 0) { throw "UE 5.8 Game/Editor/Server build failed with exit code $LASTEXITCODE." }
+
+      - name: Import Saburtalo World Partition map through the full UE Editor
+        shell: pwsh
+        run: |
+          $editorCmd = Join-Path $env:RIDGE_UE_ROOT 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+          $projectFile = Join-Path $PWD 'RIDGE.uproject'
+          $scriptFile = Join-Path $PWD 'Content\Python\ridge_import_saburtalo.py'
+          $launchArgs = @($projectFile, "-ExecutePythonScript=$scriptFile", '-unattended', '-nop4', '-nosplash')
+          & $editorCmd @launchArgs
+          if ($LASTEXITCODE -ne 0) { throw "Saburtalo Editor import failed with exit code $LASTEXITCODE." }
+          $report = Join-Path $PWD 'RIDGE_GIS\Data\QA\ridge_saburtalo_worldbuild_report.json'
+          if (!(Test-Path -LiteralPath $report -PathType Leaf)) { throw 'Unreal Editor import did not produce its QA report.' }
+          $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+          if ($result.status -ne 'PROCEDURAL_MESH_GREYBOX_IMPORTED') {
+            throw "Unexpected WorldBuild import status: $($result.status)"
+          }
+          Write-Host "Saburtalo import status: $($result.status)"
+          Write-Host "Imported map: $($result.map)"
+
+      - name: Run World Partition HLOD setup and proxy build
+        if: github.event_name == 'push' || inputs.build_hlod
+        shell: pwsh
+        run: |
+          & .\Tools\WorldBuild\Build-SaburtaloHLODs.ps1 -EngineRoot $env:RIDGE_UE_ROOT
+          if ($LASTEXITCODE -ne 0) { throw "UE 5.8 HLOD commandlets failed with exit code $LASTEXITCODE." }
+          $markerPath = 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
+          @{ status = 'COMMANDLETS_PASS_PENDING_VISUAL_STREAMING_QA'; built_at_utc = [DateTime]::UtcNow.ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath $markerPath -Encoding UTF8
+
+      - name: Write machine-readable acceptance summary
+        if: always()
+        shell: pwsh
+        run: |
+          $qa = 'RIDGE_GIS\Data\QA'
+          New-Item -ItemType Directory -Path $qa -Force | Out-Null
+          $getJson = {
+            param([string]$path)
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+              try { return (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json) } catch {}
+            }
+            return $null
+          }
+          $build = & $getJson (Join-Path $qa 'ridge_ue58_build_report.json')
+          $import = & $getJson (Join-Path $qa 'ridge_saburtalo_worldbuild_report.json')
+          $package = & $getJson (Join-Path $qa 'ridge_saburtalo_package_validation_native.json')
+          $extent = & $getJson (Join-Path $qa 'ridge_saburtalo_import_extent_preflight.json')
+           $terrain = & $getJson (Join-Path $qa 'ridge_saburtalo_terrain_import_preflight.json')
+           $height = & $getJson 'RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json'
+           $demSource = & $getJson 'RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json'
+           $hlod = & $getJson 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
+           $landscapeStatus = if ($height) { 'HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN' } else { 'NOT_RUN_OR_FAILED' }
+          $summary = [ordered]@{
+            schema = 'ridge.saburtalo.ue58-acceptance.v1'
+            generated_at_utc = [DateTime]::UtcNow.ToString('o')
+             source_workflow_run_id = '${{ github.run_id }}'
+            engine_version = '5.8'
+             elevation_source = if ($demSource) { $demSource.selected_dataset } else { 'NOT_DOWNLOADED' }
+             elevation_resolution_m = if ($demSource) { $demSource.source_resolution_m } else { $null }
+             elevation_model_kind = if ($demSource) { $demSource.surface_model_kind } else { 'NOT_AVAILABLE' }
+            native_build_status = if ($build) { $build.OverallStatus } else { 'NOT_RUN_OR_FAILED' }
+            native_targets = if ($build) { $build.Targets } else { @() }
+            package_validation_status = if ($package) { $package.status } else { 'NOT_RUN_OR_FAILED' }
+            import_extent_preflight_status = if ($extent) { $extent.status } else { 'NOT_RUN_OR_FAILED' }
+             terrain_import_preflight_status = if ($terrain) { $terrain.status } else { 'NOT_RUN_OR_FAILED' }
+             terrain_import_preflight_checks_passed = if ($terrain) { $terrain.passed } else { 0 }
+             terrain_import_preflight_checks_failed = if ($terrain) { $terrain.failed } else { 0 }
+            import_extent_local_bounds_m = if ($extent) { $extent.package_local_bounds_m } else { $null }
+            outside_aoi_vertex_count = if ($extent) { $extent.vertices_outside_aoi } else { $null }
+            centroid_tiles_outside_aoi_grid = if ($extent) { $extent.occupied_feature_centroid_tiles_outside_aoi_grid } else { $null }
+            world_import_status = if ($import) { $import.status } else { 'NOT_RUN_OR_FAILED' }
+            world_import_map = if ($import) { $import.map } else { $null }
+            landscape_status = $landscapeStatus
+             hlod_commandlet_status = if ($hlod) { $hlod.status } elseif ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.build_hlod }}' -eq 'true') { 'NOT_RUN_OR_FAILED' } else { 'NOT_REQUESTED' }
+            collision_physics_runtime = 'NOT_RUN'
+            navmesh_bake_runtime = 'NOT_RUN'
+            world_partition_streaming_runtime = 'NOT_RUN'
+            two_client_dedicated_server_runtime = 'NOT_RUN'
+            players_500_ccu_runtime = 'NOT_RUN'
+            warnings = @(
+               'Copernicus GLO-30/GLO-90 is a DSM: buildings and vegetation influence elevations; it is not a bare-earth DTM.',
+               'A generated heightmap is not the same as a created/imported Landscape actor. Landscape actor import remains a separate Editor acceptance gate.',
+               'HLOD commandlet completion is not equivalent to visual proxy/streaming acceptance.',
+               'Collision/physics, NavMesh bake, World Partition PIE streaming, two-client server runtime and 500-CCU load tests remain separate gates.'
+            )
+          }
+          $summary | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $qa 'ridge_saburtalo_ue58_acceptance.json') -Encoding UTF8
+          $summary | ConvertTo-Json -Depth 10 | Write-Host
+
+      - name: Upload native build, map import and HLOD evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridge-saburtalo-ue58-acceptance
+          path: |
+            RIDGE_GIS/Data/QA/ridge_ue58_build_report.json
+            RIDGE_GIS/Data/QA/ue58_build_logs/*.log
+            RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation_native.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_native_source_manifest.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
+             RIDGE_GIS/Data/QA/ridge_saburtalo_terrain_import_preflight.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_ue58_acceptance.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
+            Content/Maps/Saburtalo_Blockout/SB_Blockout_01.umap
+            Content/WorldPartition/HLODLayers/HLOD_Saburtalo_Simplified.uasset
+            Saved/Logs/RIDGE_HLOD/*.log
+            Saved/Logs/RIDGE_HLOD/hlod_commandlets_success.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish native acceptance evidence to the related PR
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner, repo, commit_sha: context.sha
+            });
+            const runUrl = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + context.runId;
+            for (const pull of pulls) {
+              const body = [
+                '<!-- RIDGE_SABURTALO_UE58_ACCEPTANCE -->',
+                '## Saburtalo UE 5.8 native acceptance',
+                '',
+                'Workflow run: ' + runUrl,
+                'This workflow builds its own OSM + Copernicus DSM source package; source workflow run: ' + context.runId,
+                '',
+                'Inspect artifact ridge-saburtalo-ue58-acceptance for UBT/UHT logs, GIS extent preflight, Editor import report, optional HLOD commandlet evidence and the machine-readable acceptance summary.',
+                '',
+                'Terrain preflight checks the 16-bit heightmap, Landscape transform and shared DSM provenance. Actual Landscape actor import, physics, NavMesh, runtime streaming, two-client networking and 500 CCU remain separately gated.'
+              ].join('\n');
+              await github.rest.issues.createComment({ owner, repo, issue_number: pull.number, body });
+            }
