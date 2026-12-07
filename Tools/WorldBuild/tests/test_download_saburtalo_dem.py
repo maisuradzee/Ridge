@@ -89,6 +89,17 @@ class CopernicusSaburtaloTileTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     dem.validate_raster_coverage(dataset, bbox)
 
+    def test_product_specific_attribution_matches_download_resolution(self):
+        glo30 = dem.copernicus_licensing_metadata(30)
+        glo90 = dem.copernicus_licensing_metadata(90)
+        self.assertEqual(glo30["worlddem_product"], "WorldDEM-30")
+        self.assertIn("WorldDEM-30", glo30["adapted_data_notice"])
+        self.assertIn("WorldDEM-30", glo30["required_disclaimer"])
+        self.assertEqual(glo90["worlddem_product"], "WorldDEM-90")
+        self.assertIn("WorldDEM-90", glo90["adapted_data_notice"])
+        self.assertIn("WorldDEM-90", glo90["required_disclaimer"])
+        self.assertNotIn("WorldDEM-30", glo90["adapted_data_notice"])
+
     def test_invalid_resolution_is_rejected(self):
         with self.assertRaises(ValueError):
             dem.copernicus_tile_name(41.7, 44.7, 15)
