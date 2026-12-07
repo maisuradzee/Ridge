@@ -84,6 +84,19 @@ def parse_measure(value: Any) -> float | None:
 
 
 def classify(tags: dict[str, str], is_node: bool, is_closed: bool) -> str | None:
+    # A node is a point feature, never a road/rail/waterway LineString or an area.
+    # The official OSM API bbox fallback returns more tagged nodes than our
+    # Overpass selectors, so classify supported tagged nodes before way rules.
+    if is_node:
+        if tags.get("natural") == "tree":
+            return "tree"
+        point_keys = (
+            "building", "highway", "railway", "waterway", "water", "natural",
+            "landuse", "leisure", "amenity", "shop", "public_transport",
+            "tourism", "historic", "office", "craft", "entrance",
+        )
+        return "poi" if any(tags.get(key) for key in point_keys) else None
+
     # Preserve a building footprint first; public use is retained as an additional POI facet.
     if tags.get("building") and is_closed:
         return "building"
