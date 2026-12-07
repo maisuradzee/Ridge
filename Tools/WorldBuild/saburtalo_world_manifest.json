@@ -69,10 +69,13 @@
     "street_building_poi_data": "OpenStreetMap via Overpass API",
     "street_building_poi_license": "ODbL-1.0",
     "street_building_poi_attribution": "© OpenStreetMap contributors",
-    "elevation": "Copernicus DEM GLO-30 GeoTIFF (DSM), supplied locally by the build operator",
+    "elevation": "Copernicus DEM GLO-30 Public GeoTIFF (DSM), automatically downloaded for the Saburtalo tile; GLO-90 fallback is explicitly recorded if GLO-30 is unavailable",
     "elevation_license_note": "Follow the Copernicus DEM attribution and distribution conditions in the project documentation.",
     "imagery": "Do not download or bake third-party map tiles without an explicit compatible license.",
     "elevation_model_type": "DSM",
+    "elevation_vertical_datum": "EGM2008 (EPSG:3855)",
+    "elevation_default_resolution_m": 30,
+    "elevation_fallback_resolution_m": 90,
     "elevation_warning": "DSM includes buildings, infrastructure and vegetation; it is not a bare-earth DTM",
     "final_terrain_requirement": "Use a survey-grade bare-earth DTM for final roadbeds, building pads, stairs, ramps and retaining walls"
   },
@@ -80,6 +83,8 @@
     "raw_cache": "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json",
     "world_package": "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson",
     "heightmap": "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png",
+    "elevation_raster": "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif",
+    "elevation_metadata": "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json",
     "report": "RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json",
     "landscape_size": 2017,
     "landscape_vertical_reference": "Heightmap metadata report gives actor Z and Z scale; do not assume a 100 cm default."
