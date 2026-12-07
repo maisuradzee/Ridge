@@ -64,9 +64,11 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         path = ROOT / ".github" / "workflows" / "ridge-saburtalo-ue58-acceptance.yml"
         cls.source = path.read_text(encoding="utf-8")
 
-    def test_native_acceptance_is_manual_and_restricted_to_isolated_windows_runner(self) -> None:
+    def test_native_acceptance_is_push_triggered_and_restricted_to_isolated_windows_runner(self) -> None:
         self.assertIn("workflow_dispatch:", self.source)
-        self.assertNotIn("\n  push:", self.source)
+        self.assertIn("\n  push:", self.source)
+        self.assertIn("codex/ridge-saburtalo-worldbuild", self.source)
+        self.assertNotIn("gis_workflow_run_id", self.source)
         self.assertIn("self-hosted, Windows, X64, ridge-ue58", self.source)
         self.assertIn("refs/heads/codex/ridge-saburtalo-worldbuild", self.source)
         self.assertNotIn("\\${{ ", self.source)
@@ -82,10 +84,14 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         self.assertIn("-ExecutePythonScript=", self.source)
         self.assertIn("ridge_import_saburtalo.py", self.source)
         self.assertIn("PROCEDURAL_MESH_GREYBOX_IMPORTED", self.source)
+        self.assertIn("download_saburtalo_dem.py", self.source)
+        self.assertIn("prepare_saburtalo_world.py --refresh --dem", self.source)
+        self.assertIn("build_saburtalo_heightmap.py --dem", self.source)
 
     def test_landscape_and_runtime_gates_are_never_silently_marked_pass(self) -> None:
         self.assertIn("HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN", self.source)
-        self.assertIn("NOT_RUN_NO_DEM_DTM", self.source)
+        self.assertIn("Landscape actor import remains a separate Editor acceptance gate", self.source)
+        self.assertIn("elevation_resolution_m", self.source)
         self.assertIn("collision_physics_runtime = 'NOT_RUN'", self.source)
         self.assertIn("navmesh_bake_runtime = 'NOT_RUN'", self.source)
         self.assertIn("world_partition_streaming_runtime = 'NOT_RUN'", self.source)
@@ -97,6 +103,9 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         self.assertIn("ridge_saburtalo_ue58_acceptance.json", self.source)
         self.assertIn("ridge_ue58_build_report.json", self.source)
         self.assertIn("ridge_saburtalo_import_extent_preflight.json", self.source)
+        self.assertIn("ridge_saburtalo_native_source_manifest.json", self.source)
+        self.assertIn("saburtalo_copernicus_dem.tif", self.source)
+        self.assertIn("saburtalo_copernicus_dem.json", self.source)
         self.assertIn("import_extent_preflight_status", self.source)
 
 
