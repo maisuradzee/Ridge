@@ -1,7 +1,7 @@
 # RIDGE — Saburtalo WorldBuild და gameplay სისტემების შესრულების სტატუსი
 
 **სამიზნე:** Unreal Engine 5.8 · Saburtalo, Tbilisi · PC first · 500 საერთო CCU  
-**სტატუსი:** source foundation გაფართოებულია; native UE/runtime gate კვლავ სავალდებულოა.  
+**სტატუსი:** source/GIS pipeline გაფართოებულია; native UE/runtime gate გაშვებულია ავტომატური acceptance workflow-ით და მოლოდინშია რეალური Windows runner-ის შედეგი.  
 **პოლიტიკა:** Dedicated Server არის gameplay state-ის ავტორიტეტი; PostgreSQL არის durable state-ის ავტორიტეტი; client მხოლოდ input/request-ს აგზავნის.
 
 ## შესრულების რიგი
@@ -184,3 +184,15 @@ A subsequent retry on 2026-12-02 received 504/504/502 from the three public mirr
 - Native UE acceptance workflow: rebuilds the derived package from the selected retained OSM artifact before native validation.
 
 This reduces unbounded import growth from long OSM crossing ways. It does not replace visual review of transport continuity at the buffered edge, and it does not close terrain, native build, Landscape, physics, NavMesh, HLOD, streaming, multiplayer or 500-CCU acceptance gates.
+
+
+## 2026-12-07 — OSM/DSM self-contained acceptance pipeline
+
+- ახალი native acceptance workflow push-ზე იწყება მხოლოდ `codex/ridge-saburtalo-worldbuild` branch-ზე და თანმიმდევრულად ამოწმებს ერთ მიმდინარე run-ს.
+- GIS input აღარ არის ცალკე workflow run ID-ზე დამოკიდებული: self-hosted UE 5.8 Windows runner იღებს OSM-სა და Copernicus DSM-ს თავად.
+- OSM ingest იყენებს Overpass mirrors-ს; მათი 502/504 შეფერხებისას fallback-ად იყენებს ოფიციალურ OSM API bbox endpoint-ს და node reference-ებით აღადგენს way geometry-ს. API fallback-ზე relation-only multipolygon geometry სრულად არ აიწყობა და ეს QA limitation-ად რჩება.
+- Copernicus GLO-30 Public tile-ს აქვს GLO-90 fallback. წყაროს რეალური გარჩევადობა, tile ID, download URL, SHA-256, CRS, nodata და AOI coverage probe-ები ინახება sidecar JSON-ში.
+- იმავე DSM-ით ხდება OSM feature elevation sampling და buffered 2017×2017 heightmap generation; terrain output grid არ ქმნის ახალ source resolution-ს.
+- native artifact მოიცავს raw OSM, DSM GeoTIFF+metadata, generated GeoJSON, heightmap PNG+metadata, checksum manifest, package validator, import extent report, UBT/UHT logs, Editor import report და HLOD evidence-ს.
+
+**სწორი acceptance მდგომარეობა:** heightmap-ის წარმატებული შექმნა არ ნიშნავს Landscape actor import-ს. Workflow ინარჩუნებს `HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN` status-ს მანამ, სანამ UE Editor-ში რეალური Landscape actor, row orientation, XY/Z transform, road/mesh alignment და collision არ იქნება დადასტურებული. შემდეგი ცალკე gate-ებია NavMesh bake, HLOD proxy assets, World Partition PIE streaming, two-client Dedicated Server და 500-CCU runtime load.
