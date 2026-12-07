@@ -206,12 +206,12 @@ def overpass_query(bbox: dict[str, float]) -> str:
 
 
 def fetch_osm_api_map(bbox: dict[str, float]) -> dict[str, Any]:
-    """Fallback to the official OSM API bbox endpoint and reconstruct full way geometry.
+    """Fetch the official OSM map API in bounded tiles and reconstruct complete ways.
 
-    The official map endpoint returns all nodes in the bbox and all nodes referenced
-    by ways that touch the bbox. It does not provide Overpass-style way geometry, so
-    this adapter resolves each way's ordered node references before handing the
-    snapshot to the common feature builder.
+    A single 5.5 km city bbox can exceed the OSM API's response-size limit.
+    Four-by-four requests keep each cell small. The API returns all nodes of
+    ways intersecting each cell, so full way geometry can be reconstructed
+    after deduplicating the nodes and ways across all cells.
     """
     west, south, east, north = (
         float(bbox["west"]), float(bbox["south"]),
@@ -222,78 +222,121 @@ def fetch_osm_api_map(bbox: dict[str, float]) -> dict[str, Any]:
     if (east - west) * (north - south) > 0.25:
         raise ValueError("OSM API bbox exceeds the conservative 0.25 square-degree fallback limit")
 
-    query = urllib.parse.urlencode({
-        "bbox": f"{west:.6f},{south:.6f},{east:.6f},{north:.6f}"
-    })
-    endpoint = "https://api.openstreetmap.org/api/0.6/map?" + query
-    request = urllib.request.Request(
-        endpoint,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/xml",
-        },
-        method="GET",
-    )
-    with urllib.request.urlopen(request, timeout=180) as response:
-        payload = response.read()
-    root = ET.fromstring(payload)
-    if root.tag != "osm":
-        raise ValueError("Official OSM API response root is not <osm>")
+    columns = 4
+    rows = 4
+    node_map: dict[int, dict[str, Any]] = {}
+    way_map: dict[int, dict[str, Any]] = {}
+    source_timestamps: list[str] = []
+    endpoints: list[str] = []
+    tile_count = 0
 
-    nodes: dict[int, dict[str, Any]] = {}
-    for element in root.findall("node"):
-        try:
-            node_id = int(element.attrib["id"])
-            latitude = float(element.attrib["lat"])
-            longitude = float(element.attrib["lon"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("OSM API returned a malformed node") from exc
-        tags = {
-            tag.attrib["k"]: tag.attrib["v"]
-            for tag in element.findall("tag")
-            if "k" in tag.attrib and "v" in tag.attrib
-        }
-        nodes[node_id] = {
-            "type": "node",
-            "id": node_id,
-            "lat": latitude,
-            "lon": longitude,
-            "tags": tags,
-        }
+    for row in range(rows):
+        tile_south = south + (north - south) * row / rows
+        tile_north = south + (north - south) * (row + 1) / rows
+        for column in range(columns):
+            tile_west = west + (east - west) * column / columns
+            tile_east = west + (east - west) * (column + 1) / columns
+            query = urllib.parse.urlencode({
+                "bbox": (
+                    f"{tile_west:.7f},{tile_south:.7f},"
+                    f"{tile_east:.7f},{tile_north:.7f}"
+                )
+            })
+            endpoint = "https://api.openstreetmap.org/api/0.6/map?" + query
+            request = urllib.request.Request(
+                endpoint,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/xml",
+                },
+                method="GET",
+            )
+            with urllib.request.urlopen(request, timeout=180) as response:
+                payload = response.read()
+            root = ET.fromstring(payload)
+            if root.tag != "osm":
+                raise ValueError(f"Official OSM API tile {row},{column} did not return <osm>")
+            endpoints.append(endpoint)
+            tile_count += 1
+            timestamp = root.attrib.get("timestamp")
+            if timestamp:
+                source_timestamps.append(timestamp)
+
+            for element in root.findall("node"):
+                try:
+                    node_id = int(element.attrib["id"])
+                    latitude = float(element.attrib["lat"])
+                    longitude = float(element.attrib["lon"])
+                    version = int(element.attrib.get("version", "0"))
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError("OSM API returned a malformed node") from exc
+                tags = {
+                    tag.attrib["k"]: tag.attrib["v"]
+                    for tag in element.findall("tag")
+                    if "k" in tag.attrib and "v" in tag.attrib
+                }
+                previous = node_map.get(node_id)
+                if previous is None or version >= int(previous.get("version", 0)):
+                    node_map[node_id] = {
+                        "type": "node",
+                        "id": node_id,
+                        "lat": latitude,
+                        "lon": longitude,
+                        "version": version,
+                        "tags": tags,
+                    }
+
+            for element in root.findall("way"):
+                try:
+                    way_id = int(element.attrib["id"])
+                    references = [int(node.attrib["ref"]) for node in element.findall("nd")]
+                    version = int(element.attrib.get("version", "0"))
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError("OSM API returned a malformed way") from exc
+                tags = {
+                    tag.attrib["k"]: tag.attrib["v"]
+                    for tag in element.findall("tag")
+                    if "k" in tag.attrib and "v" in tag.attrib
+                }
+                previous = way_map.get(way_id)
+                if previous is None or version >= int(previous.get("version", 0)):
+                    way_map[way_id] = {
+                        "id": way_id,
+                        "version": version,
+                        "refs": references,
+                        "tags": tags,
+                    }
+            # Be polite to the public OSM API: at most one request per second.
+            if tile_count < rows * columns:
+                time.sleep(1.0)
 
     elements: list[dict[str, Any]] = [
-        node for node in nodes.values() if node.get("tags")
+        {
+            "type": "node",
+            "id": node["id"],
+            "lat": node["lat"],
+            "lon": node["lon"],
+            "tags": node["tags"],
+        }
+        for node in node_map.values()
+        if node.get("tags")
     ]
     incomplete_ways = 0
-    total_ways = 0
-    for element in root.findall("way"):
-        total_ways += 1
-        try:
-            way_id = int(element.attrib["id"])
-            references = [int(node.attrib["ref"]) for node in element.findall("nd")]
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("OSM API returned a malformed way") from exc
-        if len(references) < 2:
+    for way in way_map.values():
+        references = way["refs"]
+        if len(references) < 2 or any(reference not in node_map for reference in references):
             incomplete_ways += 1
             continue
-        if any(reference not in nodes for reference in references):
-            incomplete_ways += 1
-            continue
-        tags = {
-            tag.attrib["k"]: tag.attrib["v"]
-            for tag in element.findall("tag")
-            if "k" in tag.attrib and "v" in tag.attrib
-        }
-        if not tags:
+        if not way["tags"]:
             continue
         geometry = [
-            {"lat": nodes[reference]["lat"], "lon": nodes[reference]["lon"]}
+            {"lat": node_map[reference]["lat"], "lon": node_map[reference]["lon"]}
             for reference in references
         ]
         elements.append({
             "type": "way",
-            "id": way_id,
-            "tags": tags,
+            "id": way["id"],
+            "tags": way["tags"],
             "geometry": geometry,
         })
 
@@ -302,13 +345,15 @@ def fetch_osm_api_map(bbox: dict[str, float]) -> dict[str, Any]:
 
     return {
         "version": 0.6,
-        "generator": root.attrib.get("generator", "OpenStreetMap API"),
+        "generator": "OpenStreetMap API",
         "osm3s": {
-            "timestamp_osm_base": root.attrib.get("timestamp"),
+            "timestamp_osm_base": max(source_timestamps) if source_timestamps else None,
         },
-        "fetch_mode": "osm_api_map",
-        "source_api": endpoint,
-        "osm_api_total_ways": total_ways,
+        "fetch_mode": "osm_api_map_tiled",
+        "source_api": "https://api.openstreetmap.org/api/0.6/map",
+        "osm_api_tile_count": tile_count,
+        "osm_api_tile_grid": [columns, rows],
+        "osm_api_total_ways": len(way_map),
         "osm_api_incomplete_ways": incomplete_ways,
         "elements": elements,
     }
