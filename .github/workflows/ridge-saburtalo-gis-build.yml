@@ -45,10 +45,37 @@ jobs:
         run: |
           python Tools/WorldBuild/download_saburtalo_dem.py --output RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
 
-      - name: Prepare Saburtalo OSM package and sample the same DSM
+      - name: Try fresh OSM Overpass and official OSM API sources
+        id: live_osm
+        continue-on-error: true
         run: |
           python Tools/WorldBuild/prepare_saburtalo_world.py --refresh --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --elevation-model DSM
 
+      - name: Restore the last QA-verified OSM snapshot if live OSM endpoints are unavailable
+        if: steps.live_osm.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          name: ridge-saburtalo-gis-package
+          run-id: 46845526749
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          path: _osm_fallback
+
+      - name: Rebuild GIS package from the retained verified OSM snapshot
+        if: steps.live_osm.outcome == 'failure'
+        run: |
+          mkdir -p RIDGE_GIS/Data/WorldBuild/raw
+          cp _osm_fallback/WorldBuild/raw/saburtalo_overpass.json RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json")
+          raw = json.loads(path.read_text(encoding="utf-8"))
+          raw["fetch_mode"] = "retained_verified_snapshot"
+          raw["fallback_snapshot_source_run_id"] = 46845526749
+          path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+          print("Using verified OSM snapshot from workflow run 46845526749")
+          PY
+          python Tools/WorldBuild/prepare_saburtalo_world.py --raw RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --elevation-model DSM
       - name: Produce buffered 2017 x 2017 Landscape heightmap
         run: |
           python Tools/WorldBuild/build_saburtalo_heightmap.py --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --surface-model-kind DSM
