@@ -26,6 +26,27 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
+    def test_dem_source_sidecar_preserves_glo90_resolution_and_license_notice(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            dem = Path(directory) / "saburtalo.tif"
+            dem.with_suffix(".json").write_text(json.dumps({
+                "schema": "ridge.saburtalo.dem-source.v1",
+                "surface_model_kind": "DSM",
+                "selected_dataset": "GLO-90",
+                "source_resolution_m": 90,
+                "worlddem_product": "WorldDEM-90",
+                "vertical_datum": "EGM2008 (EPSG:3855)",
+                "sha256": "test-hash",
+                "adapted_data_notice": "produced using Copernicus WorldDEM-90",
+                "required_disclaimer": "Use of the Copernicus WorldDEM-90",
+            }), encoding="utf-8")
+            metadata = worldbuild.read_dem_source_metadata(dem)
+        self.assertEqual(metadata["selected_dataset"], "GLO-90")
+        self.assertEqual(metadata["source_resolution_m"], 90)
+        self.assertIn("WorldDEM-90", metadata["adapted_data_notice"])
+        self.assertNotIn("WorldDEM-30", metadata["adapted_data_notice"])
+
     def test_world_clip_bounds_use_projected_aoi_and_configured_buffer(self) -> None:
         manifest = {
             "area_of_interest": {"south": 2.0, "west": 1.0, "north": 8.0, "east": 5.0},
