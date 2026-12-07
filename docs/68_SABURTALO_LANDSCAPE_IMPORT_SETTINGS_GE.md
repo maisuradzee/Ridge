@@ -41,7 +41,7 @@ Use this initial layout:
 | Import from File | Exact `saburtalo_height_2017.png` |
 | Landscape actor label | `SB_Landscape_01` |
 
-The arithmetic is exact: 32 components × 63 quads = 2016 intervals = 2017 vertices per axis. A component spans about 203.205 m in X and 205.843 m in Y at the reported scale. This makes one component slightly smaller than the manifest's 256 m World Partition grid cell. It uses the full supported 32×32 component count; inspect editor memory and build time before accepting it for the final target platform.
+The arithmetic is exact: 32 components × 63 quads = 2016 intervals = 2017 vertices per axis. A component spans about 204.005 m in X and 205.951 m in Y at the reported scale. This makes one component slightly smaller than the manifest's 256 m World Partition grid cell. It uses the full supported 32×32 component count; inspect editor memory and build time before accepting it for the final target platform.
 
 ## 3. Transform — use the exact report values
 
