@@ -1,9 +1,6 @@
 name: RIDGE Saburtalo UE 5.8 Native Build and Import
 
 on:
-  push:
-    branches:
-      - codex/ridge-saburtalo-worldbuild
   workflow_dispatch:
     inputs:
       build_hlod:
@@ -20,7 +17,7 @@ permissions:
 
 concurrency:
   group: ridge-saburtalo-ue58-acceptance
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   native-build-and-import:
