@@ -31,6 +31,7 @@ jobs:
           python -m py_compile \
             Tools/WorldBuild/prepare_saburtalo_world.py \
             Tools/WorldBuild/build_saburtalo_heightmap.py \
+            Tools/WorldBuild/download_saburtalo_dem.py \
             Tools/WorldBuild/mesh_geometry.py \
             Tools/WorldBuild/validate_worldbuild.py \
             Tools/WorldBuild/validate_world_package.py \
