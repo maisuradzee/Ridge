@@ -102,6 +102,7 @@ class SaburtaloTerrainImportPreflightTests(unittest.TestCase):
             "image_mode": "I;16",
             "image_min": 0,
             "image_max": 65535,
+            "actual_dem_sha256": "dem-hash",
             "heightmap_report": self.report,
             "dem_source": self.source,
             "package_metadata": self.package,
@@ -114,6 +115,14 @@ class SaburtaloTerrainImportPreflightTests(unittest.TestCase):
         result = self._validate()
         self.assertEqual(result["status"], "PASS", result["checks"])
         self.assertEqual(result["failed"], 0)
+
+    def test_actual_geotiff_hash_must_match_downloader_sidecar(self):
+        result = self._validate(actual_dem_sha256="tampered-raster-hash")
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any(
+            item["id"] == "elevation_raster_sha256_valid" and item["status"] == "FAIL"
+            for item in result["checks"]
+        ))
 
     def test_heightmap_source_resolution_mismatch_fails(self):
         report = dict(self.report)
