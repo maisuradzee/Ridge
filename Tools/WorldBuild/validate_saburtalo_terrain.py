@@ -8,9 +8,9 @@ Landscape actor, validate row orientation in the Editor, or bake collision/NavMe
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,14 @@ def _near(actual: float, expected: float, tolerance: float = 0.02) -> bool:
     return math.isfinite(float(actual)) and abs(float(actual) - float(expected)) <= tolerance
 
 
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def validate_terrain_contract(
     *,
     image_shape: tuple[int, ...],
@@ -29,6 +37,7 @@ def validate_terrain_contract(
     image_mode: str,
     image_min: int,
     image_max: int,
+    actual_dem_sha256: str,
     heightmap_report: dict[str, Any],
     dem_source: dict[str, Any],
     package_metadata: dict[str, Any],
@@ -95,6 +104,11 @@ def validate_terrain_contract(
     )
 
     source_sha = dem_source.get("sha256")
+    add(
+        "elevation_raster_sha256_valid",
+        bool(source_sha) and actual_dem_sha256 == source_sha,
+        f"actual GeoTIFF SHA-256={actual_dem_sha256}; sidecar SHA-256={source_sha}",
+    )
     add(
         "elevation_source_sha256_consistent",
         bool(source_sha)
@@ -219,6 +233,7 @@ def validate_terrain_contract(
         "elevation_source": selected,
         "elevation_source_resolution_m": source_resolution,
         "elevation_source_sha256": source_sha,
+        "actual_dem_sha256": actual_dem_sha256,
         "coverage": coverage,
         "checks": checks,
         "passed": len(checks) - len(failures),
@@ -229,6 +244,7 @@ def validate_terrain_contract(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--heightmap", type=Path, required=True)
+    parser.add_argument("--dem", type=Path, required=True, help="The exact source GeoTIFF used to create the heightmap")
     parser.add_argument("--heightmap-report", type=Path, required=True)
     parser.add_argument("--dem-source", type=Path, required=True)
     parser.add_argument("--package", type=Path, required=True)
@@ -236,7 +252,7 @@ def main() -> int:
     parser.add_argument("--report", type=Path, default=None)
     args = parser.parse_args()
 
-    for path in (args.heightmap, args.heightmap_report, args.dem_source, args.package, args.manifest):
+    for path in (args.heightmap, args.dem, args.heightmap_report, args.dem_source, args.package, args.manifest):
         if not path.is_file():
             raise SystemExit(f"Required terrain preflight input not found: {path}")
 
@@ -254,6 +270,7 @@ def main() -> int:
                 "minimum": int(pixels.min()),
                 "maximum": int(pixels.max()),
             }
+        actual_dem_sha256 = sha256_file(args.dem)
         height_report = json.loads(args.heightmap_report.read_text(encoding="utf-8"))
         dem_source = json.loads(args.dem_source.read_text(encoding="utf-8"))
         package = json.loads(args.package.read_text(encoding="utf-8"))
@@ -267,6 +284,7 @@ def main() -> int:
         image_mode=image_info["mode"],
         image_min=image_info["minimum"],
         image_max=image_info["maximum"],
+        actual_dem_sha256=actual_dem_sha256,
         heightmap_report=height_report,
         dem_source=dem_source,
         package_metadata=package.get("metadata", {}),
