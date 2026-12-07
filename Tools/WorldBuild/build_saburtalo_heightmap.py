@@ -41,6 +41,28 @@ def landscape_grid_parameters(
     }
 
 
+def expand_projected_bounds(
+    bounds: tuple[float, float, float, float],
+    buffer_m: float,
+) -> tuple[float, float, float, float]:
+    """Expand projected (left, bottom, right, top) bounds by a finite metre buffer."""
+    import math
+
+    if len(bounds) != 4 or not all(math.isfinite(float(value)) for value in bounds):
+        raise ValueError("Projected bounds must contain four finite values")
+    if not math.isfinite(float(buffer_m)) or float(buffer_m) < 0 or float(buffer_m) > 5000:
+        raise ValueError("Landscape buffer must be finite and between 0 and 5000 metres")
+    left, bottom, right, top = (float(value) for value in bounds)
+    if right <= left or top <= bottom:
+        raise ValueError("Projected bounds must have positive width and height")
+    return (
+        left - float(buffer_m),
+        bottom - float(buffer_m),
+        right + float(buffer_m),
+        top + float(buffer_m),
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dem", type=Path, required=True, help="Local source GeoTIFF, e.g. Copernicus GLO-30")
@@ -86,7 +108,8 @@ def main() -> int:
         bbox["north"],
         densify_pts=21,
     )
-    left, bottom, right, top = projected_bounds
+    clip_buffer_m = float(manifest.get("world_clip", {}).get("buffer_m", 0.0))
+    left, bottom, right, top = expand_projected_bounds(projected_bounds, clip_buffer_m)
     x_span_m = right - left
     y_span_m = top - bottom
     if x_span_m <= 0 or y_span_m <= 0:
@@ -175,6 +198,8 @@ def main() -> int:
         "elevation_range_m": round(vertical_range, 3),
         "elevation_mean_m": round(float(np.nanmean(destination)), 3),
         "projected_bounds_m": {
+            "buffer_m": clip_buffer_m,
+            "bounds_policy": "projected AOI expanded by manifest world_clip.buffer_m",
             "left": round(left, 3),
             "bottom": round(bottom, 3),
             "right": round(right, 3),
