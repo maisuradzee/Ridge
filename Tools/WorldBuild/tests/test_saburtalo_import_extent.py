@@ -69,6 +69,33 @@ class SaburtaloImportExtentTests(unittest.TestCase):
         self.assertEqual(report["source_vertices_outside_world_clip_bounds"], 2)
         self.assertTrue(any("buffered world clip rectangle" in warning for warning in report["warnings"]))
 
+    def test_reports_transport_ways_intersecting_each_buffer_edge(self) -> None:
+        package = {
+            "metadata": {
+                "world_clip_bounds_local_m": {
+                    "min_x_m": -500.0, "min_y_m": -500.0,
+                    "max_x_m": 500.0, "max_y_m": 500.0,
+                }
+            },
+            "features": [
+                feature("road", 41, [[-600, 0], [600, 0]], [0, 0]),
+                feature("rail", 42, [[0, -600], [0, 600]], [0, 0]),
+                feature("waterway", 43, [[-600, -600], [-550, -550]], [-575, -575]),
+                feature("road", 44, [[600, 600], [700, 700]], [650, 650]),
+            ],
+        }
+        report = analyze_import_extent(package, manifest())
+        self.assertEqual(report["transport_boundary_crossing_count"], 2)
+        self.assertEqual(report["transport_boundary_category_counts"], {"road": 1, "rail": 1})
+        self.assertEqual(report["transport_boundary_edge_counts"], {
+            "west": 1, "east": 1, "south": 1, "north": 1
+        })
+        roads = [item for item in report["transport_boundary_crossings"] if item["category"] == "road"]
+        self.assertEqual(roads[0]["osm_id"], 41)
+        self.assertEqual(roads[0]["boundary_edges"], ["east", "west"])
+        self.assertEqual(roads[0]["outside_buffer_vertices"], 2)
+        self.assertTrue(any("route continuity" in warning for warning in report["warnings"]))
+
     def test_reports_missing_elevation_as_non_terrain_ready_warning(self) -> None:
         report = analyze_import_extent({
             "features": [feature("building", 20, [[0, 0], [10, 10]], [5, 5], height_source="estimated")]
