@@ -101,7 +101,7 @@ jobs:
       - name: Validate Landscape heightmap, transform and shared DSM provenance
         shell: pwsh
         run: |
-          python Tools\WorldBuild\validate_saburtalo_terrain.py --heightmap RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.png --heightmap-report RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json --dem-source RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_terrain_import_preflight.json
+          python Tools\WorldBuild\validate_saburtalo_terrain.py --dem RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif --heightmap RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.png --heightmap-report RIDGE_GIS\Data\WorldBuild\generated\saburtalo_height_2017.json --dem-source RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.json --package RIDGE_GIS\Data\WorldBuild\generated\saburtalo_world.geojson --report RIDGE_GIS\Data\QA\ridge_saburtalo_terrain_import_preflight.json
           if ($LASTEXITCODE -ne 0) { throw 'Terrain import preflight failed; heightmap/provenance/transform contract did not pass.' }
           $terrain = Get-Content -LiteralPath 'RIDGE_GIS\Data\QA\ridge_saburtalo_terrain_import_preflight.json' -Raw | ConvertFrom-Json
           Write-Host "Terrain preflight: $($terrain.status), $($terrain.passed) checks passed"
