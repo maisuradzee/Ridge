@@ -102,6 +102,9 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         self.assertIn("download_saburtalo_dem.py", self.source)
         self.assertIn("prepare_saburtalo_world.py --refresh --dem", self.source)
         self.assertIn("build_saburtalo_heightmap.py --dem", self.source)
+        self.assertIn("validate_saburtalo_terrain.py", self.source)
+        self.assertIn("ridge_saburtalo_terrain_import_preflight.json", self.source)
+        self.assertIn("Terrain preflight checks the 16-bit heightmap", self.source)
 
     def test_landscape_and_runtime_gates_are_never_silently_marked_pass(self) -> None:
         self.assertIn("HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN", self.source)
@@ -119,6 +122,7 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         self.assertIn("ridge_ue58_build_report.json", self.source)
         self.assertIn("ridge_saburtalo_import_extent_preflight.json", self.source)
         self.assertIn("ridge_saburtalo_native_source_manifest.json", self.source)
+        self.assertIn("ridge_saburtalo_terrain_import_preflight.json", self.source)
         self.assertIn("saburtalo_copernicus_dem.tif", self.source)
         self.assertIn("saburtalo_copernicus_dem.json", self.source)
         self.assertIn("import_extent_preflight_status", self.source)
