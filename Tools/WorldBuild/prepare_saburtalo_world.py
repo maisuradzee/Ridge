@@ -1009,6 +1009,8 @@ def main() -> int:
             "fetch_mode": fetch_mode,
             "source_api": raw.get("source_api"),
             "osm_api_incomplete_ways": raw.get("osm_api_incomplete_ways", 0),
+            "osm_api_tile_count": raw.get("osm_api_tile_count"),
+            "osm_api_tile_grid": raw.get("osm_api_tile_grid"),
             "osm_snapshot_timestamp": raw.get("osm3s", {}).get("timestamp_osm_base"),
             "source_crs": coords["source_crs"],
             "projected_crs": coords["projected_crs"],
@@ -1092,7 +1094,7 @@ def main() -> int:
         ] + ([
             "The OSM API bbox fallback reconstructs way geometry from node references but does not assemble relation-only multipolygon geometry.",
             f"The OSM API fallback skipped {raw.get('osm_api_incomplete_ways', 0)} ways with incomplete node references."
-        ] if fetch_mode == "osm_api_map" else []),
+        ] if fetch_mode in {"osm_api_map", "osm_api_map_tiled"} else []),
     }
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({
