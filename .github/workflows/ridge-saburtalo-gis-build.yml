@@ -46,11 +46,12 @@ jobs:
         run: |
           python Tools/WorldBuild/download_saburtalo_dem.py --output RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
 
-      - name: Try fresh OSM Overpass and official OSM API sources
+      - name: Try fresh OSM Overpass and official OSM API sources, then validate the package
         id: live_osm
         continue-on-error: true
         run: |
           python Tools/WorldBuild/prepare_saburtalo_world.py --refresh --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --elevation-model DSM
+          python Tools/WorldBuild/validate_world_package.py --package RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson --report RIDGE_GIS/Data/QA/ridge_saburtalo_live_package_validation.json
 
       - name: Restore the last QA-verified OSM snapshot if live OSM endpoints are unavailable
         if: steps.live_osm.outcome == 'failure'
