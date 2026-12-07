@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import math
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,6 +16,48 @@ spec.loader.exec_module(heightmap)
 
 
 class LandscapeGridAlignmentTests(unittest.TestCase):
+    def test_glo90_sidecar_keeps_90m_resolution_and_worlddem90_notice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dem = Path(directory) / "saburtalo.tif"
+            sidecar = dem.with_suffix(".json")
+            sidecar.write_text(json.dumps({
+                "schema": "ridge.saburtalo.dem-source.v1",
+                "surface_model_kind": "DSM",
+                "source": "Copernicus DEM",
+                "selected_dataset": "GLO-90",
+                "worlddem_product": "WorldDEM-90",
+                "source_resolution_m": 90,
+                "adapted_data_notice": "produced using Copernicus WorldDEM-90",
+                "required_disclaimer": "Use of the Copernicus WorldDEM-90",
+                "vertical_datum": "EGM2008 (EPSG:3855)",
+                "sha256": "test-hash",
+            }), encoding="utf-8")
+            metadata = heightmap.load_elevation_source_metadata(dem, "DSM")
+            self.assertEqual(metadata["source_resolution_m"], 90)
+            self.assertEqual(metadata["worlddem_product"], "WorldDEM-90")
+            self.assertIn("WorldDEM-90", metadata["adapted_data_notice"])
+            self.assertNotIn("WorldDEM-30", metadata["adapted_data_notice"])
+
+    def test_dem_sidecar_cannot_relabel_a_dsm_as_dtm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dem = Path(directory) / "saburtalo.tif"
+            dem.with_suffix(".json").write_text(json.dumps({
+                "schema": "ridge.saburtalo.dem-source.v1",
+                "surface_model_kind": "DSM",
+                "selected_dataset": "GLO-90",
+                "source_resolution_m": 90,
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                heightmap.load_elevation_source_metadata(dem, "DTM")
+
+    def test_operator_supplied_raster_without_sidecar_is_explicit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dem = Path(directory) / "custom.tif"
+            metadata = heightmap.load_elevation_source_metadata(dem, "DTM")
+            self.assertEqual(metadata["source"], "operator_supplied_raster")
+            self.assertIsNone(metadata["source_resolution_m"])
+            self.assertIn("licence", metadata["adapted_data_notice"].lower())
+
     def test_first_pixel_centre_matches_north_west_landscape_vertex(self):
         grid = heightmap.landscape_grid_parameters(100.0, 200.0, 500.0, 800.0, 5)
         first_x = grid["raster_left_m"] + grid["pixel_width_m"] * 0.5
