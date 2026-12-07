@@ -188,11 +188,33 @@ This reduces unbounded import growth from long OSM crossing ways. It does not re
 
 ## 2026-12-07 — OSM/DSM self-contained acceptance pipeline
 
-- ახალი native acceptance workflow push-ზე იწყება მხოლოდ `codex/ridge-saburtalo-worldbuild` branch-ზე და თანმიმდევრულად ამოწმებს ერთ მიმდინარე run-ს.
-- GIS input აღარ არის ცალკე workflow run ID-ზე დამოკიდებული: self-hosted UE 5.8 Windows runner იღებს OSM-სა და Copernicus DSM-ს თავად.
-- OSM ingest იყენებს Overpass mirrors-ს; მათი 502/504 შეფერხებისას fallback-ად იყენებს ოფიციალურ OSM API bbox endpoint-ს და node reference-ებით აღადგენს way geometry-ს. API fallback-ზე relation-only multipolygon geometry სრულად არ აიწყობა და ეს QA limitation-ად რჩება.
+- Native UE 5.8 acceptance არის manual `workflow_dispatch` მხოლოდ იზოლირებულ `ridge-ue58` Windows runner-ზე; ჩვეულებრივი commit-ები ძვირადღირებულ native build-ს ავტომატურად არ იწყებს.
+- GIS input აღარ არის ცალკე workflow run ID-ზე დამოკიდებული: ცალკე GIS+DSM workflow Ubuntu runner-ზე ამზადებს პაკეტს, ხოლო native acceptance იმავე წყაროებს თვითონაც თავიდან აგებს.
+- OSM ingest იყენებს Overpass mirrors-ს; მათი 502/504 შეფერხებისას fallback-ად იყენებს ოფიციალურ OSM API bbox endpoint-ის 4×4 tiled რეჟიმს, დუბლირებულ node/way ჩანაწერებს აერთიანებს და node reference-ებით აღადგენს way geometry-ს. Relation-only multipolygon assembly ამ fallback-ში ჯერ სრულად არ არის მხარდაჭერილი. Live fetch-ის ან package validator-ის მარცხისას გამოიყენება ბოლო QA-შემოწმებული OSM snapshot.
 - Copernicus GLO-30 Public tile-ს აქვს GLO-90 fallback. წყაროს რეალური გარჩევადობა, tile ID, download URL, SHA-256, CRS, nodata და AOI coverage probe-ები ინახება sidecar JSON-ში.
 - იმავე DSM-ით ხდება OSM feature elevation sampling და buffered 2017×2017 heightmap generation; terrain output grid არ ქმნის ახალ source resolution-ს.
 - native artifact მოიცავს raw OSM, DSM GeoTIFF+metadata, generated GeoJSON, heightmap PNG+metadata, checksum manifest, package validator, import extent report, UBT/UHT logs, Editor import report და HLOD evidence-ს.
 
 **სწორი acceptance მდგომარეობა:** heightmap-ის წარმატებული შექმნა არ ნიშნავს Landscape actor import-ს. Workflow ინარჩუნებს `HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN` status-ს მანამ, სანამ UE Editor-ში რეალური Landscape actor, row orientation, XY/Z transform, road/mesh alignment და collision არ იქნება დადასტურებული. შემდეგი ცალკე gate-ებია NavMesh bake, HLOD proxy assets, World Partition PIE streaming, two-client Dedicated Server და 500-CCU runtime load.
+
+## 2026-12-07 — latest source/GIS and terrain preflight status
+
+**Verified GIS artifact (run 47881921279):**
+- OSM snapshot: `2026-12-07T17:42:01Z`; **45,823** processed features and **45,823** unique OSM identities.
+- All **45,823** features have elevation samples from the same Copernicus **GLO-90 / WorldDEM-90 DSM** raster (90 m nominal resolution, EGM2008).
+- The GLO-30 Public tile for this 1° cell returned HTTP 404; the workflow correctly recorded and used GLO-90 instead.
+- Heightmap: **2017 × 2017**, 16-bit unsigned PNG, **100% valid sample coverage**, elevation range **410.508 m**, with the 512 m world-context buffer.
+- GeoJSON validation: **PASS_WITH_WARNINGS**, **0 errors**. Import extent is **REVIEW_REQUIRED**: 5,673 of 240,402 source vertices lie beyond the authoring AOI, and 16 features exceed 2 km. These are transport/edge-continuity review inputs, not an assertion that the clipped Unreal mesh extends outside its configured world rectangle.
+- The ZIP artifact and all 9 internal source/QA SHA-256 manifest entries were downloaded and verified.
+
+**Terrain import preflight added to the current branch:**
+- Verifies 16-bit greyscale image mode, exact dimensions, sample coverage and full unsigned height range.
+- Recomputes projected AOI + 512 m clip bounds, world-origin-local bounds, X/Y scale, Z scale and actor Z.
+- Checks pixel-centre/vertex alignment and north-to-south row metadata.
+- Cross-checks DSM/DTM label, GLO-90/WorldDEM-90 product, resolution, vertical datum, attribution/disclaimer and source hash between sidecar, heightmap report and GeoJSON.
+- Recalculates the actual GeoTIFF SHA-256 from the file bytes, rather than trusting the sidecar value alone.
+- The preflight is now wired into both the GIS+DSM workflow and the native UE 5.8 workflow. The latest GIS artifact build that includes this new gate is running; no PASS is claimed for that not-yet-completed run.
+
+**Latest static source CI:** run `47883947357` on commit `5b33135860d206585c2feacf193ecbc84affa9f9` — **56/56 static checks PASS; 117/117 Python tests PASS**.
+
+**Still not accepted:** a generated heightmap is not a Landscape actor. The actual UE 5.8 Landscape import, row orientation in the Editor, road/terrain visual alignment, collision and physics, NavMesh bake, HLOD proxy assets, PIE streaming, two-client Dedicated Server and 500-CCU runtime tests still require the isolated Windows UE 5.8 runner. The current workflow must keep these as NOT_RUN until it produces native evidence.
