@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: ridge-saburtalo-ue58-acceptance
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   native-build-and-import:
@@ -203,12 +203,12 @@ jobs:
             world_partition_streaming_runtime = 'NOT_RUN'
             two_client_dedicated_server_runtime = 'NOT_RUN'
             players_500_ccu_runtime = 'NOT_RUN'
-             warnings = @(
+            warnings = @(
                'Copernicus GLO-30/GLO-90 is a DSM: buildings and vegetation influence elevations; it is not a bare-earth DTM.',
                'A generated heightmap is not the same as a created/imported Landscape actor. Landscape actor import remains a separate Editor acceptance gate.',
                'HLOD commandlet completion is not equivalent to visual proxy/streaming acceptance.',
                'Collision/physics, NavMesh bake, World Partition PIE streaming, two-client server runtime and 500-CCU load tests remain separate gates.'
-             )
+            )
           }
           $summary | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $qa 'ridge_saburtalo_ue58_acceptance.json') -Encoding UTF8
           $summary | ConvertTo-Json -Depth 10 | Write-Host
@@ -222,16 +222,16 @@ jobs:
             RIDGE_GIS/Data/QA/ridge_ue58_build_report.json
             RIDGE_GIS/Data/QA/ue58_build_logs/*.log
             RIDGE_GIS/Data/QA/ridge_saburtalo_package_validation_native.json
-             RIDGE_GIS/Data/QA/ridge_saburtalo_native_source_manifest.json
+            RIDGE_GIS/Data/QA/ridge_saburtalo_native_source_manifest.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_import_extent_preflight.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json
             RIDGE_GIS/Data/QA/ridge_saburtalo_ue58_acceptance.json
             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png
             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json
-             RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
-             RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json
-             RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
-             RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json
+            RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json
+            RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson
             Content/Maps/Saburtalo_Blockout/SB_Blockout_01.umap
             Content/WorldPartition/HLODLayers/HLOD_Saburtalo_Simplified.uasset
             Saved/Logs/RIDGE_HLOD/*.log
