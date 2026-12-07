@@ -7,7 +7,7 @@
 ## არქიტექტურა
 
 - **Source GIS:** OpenStreetMap vector data (Overpass), projected to EPSG:32638 (WGS 84 / UTM zone 38N).
-- **Broad elevation surface:** locally supplied Copernicus DEM GLO-30 GeoTIFF, declared as DSM by default and converted to a 2017 × 2017 16-bit heightmap. GLO-30 is a Digital Surface Model, not bare-earth terrain; buildings, infrastructure and vegetation can influence its elevations. Final playable roadbeds and building pads require a survey-grade DTM or equivalent ground survey.
+- **Broad elevation surface:** the native acceptance workflow automatically downloads the public Copernicus GLO-30 tile covering Saburtalo and records its checksum. If GLO-30 Public is unavailable, it explicitly falls back to GLO-90 and records the coarser 90 m source resolution. Both are DSM products, not bare-earth terrain; buildings, infrastructure and vegetation can influence elevations. Final playable roadbeds and building pads require a survey-grade DTM or equivalent ground survey.
 - **Unreal:** UE 5.8 World Partition map, 1 Unreal unit = 1 cm; local axes X=east, Y=north, Z=up.
 - **Import:** editor-only Python script. Python is an authoring pipeline and is not used as runtime gameplay code.
 - **Gameplay:** map geometry is presentation/physical-world foundation; ownership, jobs, traffic AI, NPC authority, property, economy and multiplayer state continue to remain server-authoritative.
@@ -43,10 +43,10 @@ py Tools\WorldBuild\validate_world_package.py --package "RIDGE_GIS\Data\WorldBui
 
 The validator fails on malformed footprints, duplicate/missing OSM identities, unsupported categories, misaligned elevation samples, broken DSM/DTM labels, missing attribution, or a package that does not match the Saburtalo manifest. It reports warnings separately for DSM-only terrain, missing DEM samples, absent OSM snapshot timestamps and features extending beyond the AOI allowance. Continue to the Editor only when the report status is PASS or PASS_WITH_WARNINGS and review every warning.
 
-For terrain, obtain a Copernicus DEM GLO-30 GeoTIFF covering the manifest extent, then run:
-
-~~~powershell
-py Tools\WorldBuild\build_saburtalo_heightmap.py --dem "D:\GIS\Copernicus\saburtalo_dem.tif" --surface-model-kind DSM
+For a manual terrain rebuild, the downloader selects the correct 1° Copernicus tile, checks that the full AOI is covered and that five interior probes contain valid elevation samples, then records the exact resolution, source URL and SHA-256. The native workflow runs:
+py Tools\WorldBuild\download_saburtalo_dem.py --output RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif
+py Tools\WorldBuild\prepare_saburtalo_world.py --refresh --dem RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif --elevation-model DSM
+py Tools\WorldBuild\build_saburtalo_heightmap.py --dem RIDGE_GIS\Data\WorldBuild\raw\saburtalo_copernicus_dem.tif --surface-model-kind DSM
 ~~~
 
 The report gives the height range, Landscape XY vertex bounds in metres relative to the manifest world origin, all four XY corners in centimetres, horizontal vertex spacing, actor Z and Z scale. Sampling uses a half-pixel-expanded raster envelope so the **centre of the first/last heightmap pixels coincides with the first/last Landscape vertex**; this avoids the half-pixel shift caused by treating N samples as N intervals. The report labels the PNG's first row as north and last row as south; verify UE 5.8 Landscape import row orientation before final placement. The importer uses OSM building massing as a proxy and must not infer legal building height or interior floor access from that proxy. Copernicus GLO-30 has roughly 30 m source spacing and is a DSM, so it includes above-ground structures and vegetation. A 2017 × 2017 output is a resampled import grid, not a 1 m terrain survey. The generated report includes the required adapted-data source notice and downstream-user disclaimer. For a verified DTM, set --surface-model-kind DTM. In UE Landscape Import, use the generated 2017 × 2017 16-bit PNG, apply the reported XY/Z scales and actor Z, and place the Landscape using `landscape_vertex_bounds_local_m` relative to the GIS world origin. A 30 m source DEM remains 30 m source information even when resampled for Landscape import.
@@ -151,3 +151,21 @@ The UE 5.8 acceptance workflow rebuilds the derived GeoJSON from the retained OS
 **Next native acceptance order:** UE 5.8 Game/Editor/Server UBT/UHT → transactional Editor import into SB_Blockout_01 → verify resulting mesh bounds against the clip rectangle → import the matching DTM/DSM Landscape → validate collision and NavMesh → run HLOD setup/build → inspect World Partition streaming transitions and boundary continuity in PIE.
 
 **Verification boundary:** Python tests and static checks cover the clipping mathematics, height interpolation, bounds validation and importer wiring. UE 5.8 Game/Editor/Server UBT/UHT, native import, Landscape, collision, NavMesh, HLOD proxy generation and visual streaming still require the isolated Windows UE 5.8 runner and Editor acceptance. No native gate is passed until machine-generated evidence is attached.
+
+
+## End-to-end source preparation — 2026-12-07
+
+The UE 5.8 native acceptance workflow now builds its own GIS and elevation inputs and no longer requires an operator-supplied GIS workflow run ID:
+
+1. Download the Copernicus GLO-30 Public tile for the Saburtalo 1° cell from the public AWS bucket. If the GLO-30 tile is unpublished/unavailable, try GLO-90; the selected product and exact 30 m or 90 m resolution are written to a sidecar manifest with SHA-256.
+2. Validate the GeoTIFF CRS, dimensions, complete projected AOI coverage and five valid elevation probes (the four inset AOI corners and centre). A tile with incomplete bounds or nodata probes is rejected before GIS sampling.
+3. Fetch OSM geometry with Overpass. When the public Overpass mirrors fail, fall back to the official OSM API bbox endpoint and reconstruct way geometry from ordered node references. The API fallback records ways that could not be reconstructed; relation-only multipolygon assembly remains a known gap in that fallback.
+4. Build the GeoJSON from that OSM snapshot while sampling the same Copernicus raster onto feature vertices as DSM, then validate the package and import extent.
+5. Build a 2017 × 2017 16-bit heightmap over the same projected AOI plus the configured 512 m context buffer. Its report records source resolution, coverage, vertical range and Landscape transform. The output grid is resampled; it does not create finer source terrain information.
+6. Build Game, Editor and Dedicated Server targets on the isolated UE 5.8 Windows runner, import the Saburtalo procedural greybox into `SB_Blockout_01`, and optionally build HLOD proxies. The run archives OSM, DSM, GeoJSON, heightmap, SHA-256 provenance, UBT/UHT logs and Editor import evidence.
+
+**Landscape actor status:** generating the 16-bit heightmap is not the same as creating/importing a UE Landscape actor. The native acceptance report therefore keeps `HEIGHTMAP_READY_LANDSCAPE_IMPORT_NOT_RUN` explicit. Landscape actor import, row orientation, XY/Z transform, collision, NavMesh bake, PIE streaming and live networking require separate UE Editor acceptance evidence.
+
+**Data source:** Copernicus DEM GLO-30 Public and GLO-90 are hosted as public AWS S3 datasets. GLO-30 Public availability is limited by unpublished country tiles; both products use a 1° tile index with `10` for GLO-30 and `30` for GLO-90 in the filename convention. `【turn474911search0】【turn474911search2】` The source is a Digital Surface Model rather than a bare-earth DTM. `【turn474911search8】`
+
+**OSM source:** the official map API accepts a `bbox=left,bottom,right,top` request and includes referenced nodes for ways crossing the box, which enables reconstruction of complete way geometry in the fallback path. `【turn163114search0】` Public Overpass mirrors can return 502/504 during high load, which is why the new fallback is used. `【turn163114search3】`
