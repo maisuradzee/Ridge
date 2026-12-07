@@ -38,6 +38,18 @@ class LandscapeGridAlignmentTests(unittest.TestCase):
             2017.0,
         )
 
+    def test_projected_landscape_bounds_expand_by_world_clip_buffer(self):
+        bounds = heightmap.expand_projected_bounds(
+            (100.0, 200.0, 500.0, 800.0), 512.0
+        )
+        self.assertEqual(bounds, (-412.0, -312.0, 1012.0, 1312.0))
+
+    def test_projected_landscape_bounds_reject_invalid_buffer(self):
+        with self.assertRaises(ValueError):
+            heightmap.expand_projected_bounds((0.0, 0.0, 1.0, 1.0), -1.0)
+        with self.assertRaises(ValueError):
+            heightmap.expand_projected_bounds((0.0, 0.0, 1.0, 1.0), math.inf)
+
     def test_invalid_bounds_or_dimension_fail_closed(self):
         for args in [
             (0.0, 0.0, 0.0, 1.0, 17),
