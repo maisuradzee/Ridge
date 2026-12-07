@@ -75,7 +75,85 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def download_candidate(candidate: dict[str, Any], destination: Path) -> dict[str, Any]:
+def validate_raster_coverage(raster: Any, bbox: dict[str, float]) -> dict[str, Any]:
+    """Require complete AOI bounds and valid elevation samples from the source tile."""
+    import numpy as np
+    from rasterio.warp import transform, transform_bounds
+
+    required = ("west", "south", "east", "north")
+    if not isinstance(bbox, dict) or not all(
+        key in bbox and math.isfinite(float(bbox[key])) for key in required
+    ):
+        raise ValueError("Area of interest must contain finite west/south/east/north bounds")
+    west, south, east, north = (float(bbox[key]) for key in required)
+    if west >= east or south >= north:
+        raise ValueError("Area of interest must have positive width and height")
+    if raster.crs is None:
+        raise ValueError("Copernicus tile has no CRS")
+
+    projected = transform_bounds(
+        "EPSG:4326", raster.crs, west, south, east, north, densify_pts=21
+    )
+    bounds = raster.bounds
+    tolerance_x = abs(float(raster.transform.a)) * 1.5
+    tolerance_y = abs(float(raster.transform.e)) * 1.5
+    if (
+        projected[0] < float(bounds.left) - tolerance_x
+        or projected[1] < float(bounds.bottom) - tolerance_y
+        or projected[2] > float(bounds.right) + tolerance_x
+        or projected[3] > float(bounds.top) + tolerance_y
+    ):
+        raise ValueError(
+            "Downloaded Copernicus tile does not fully cover the Saburtalo AOI: "
+            f"projected AOI={projected}, raster bounds={bounds}"
+        )
+
+    # Sample slightly inside each corner plus the centre so edge nodata cannot
+    # silently become zero-height landscape data.
+    margin_x = (east - west) * 0.01
+    margin_y = (north - south) * 0.01
+    lon = [
+        west + margin_x, east - margin_x,
+        east - margin_x, west + margin_x,
+        (west + east) * 0.5,
+    ]
+    lat = [
+        south + margin_y, south + margin_y,
+        north - margin_y, north - margin_y,
+        (south + north) * 0.5,
+    ]
+    sample_x, sample_y = transform("EPSG:4326", raster.crs, lon, lat)
+    values = list(raster.sample(zip(sample_x, sample_y), indexes=1, masked=True))
+    valid_count = 0
+    for item in values:
+        if len(item) < 1 or np.ma.is_masked(item[0]):
+            continue
+        try:
+            value = float(item[0])
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(value):
+            continue
+        if raster.nodata is not None and abs(value - float(raster.nodata)) < 1e-7:
+            continue
+        valid_count += 1
+    if valid_count != len(lon):
+        raise ValueError(
+            f"Copernicus tile has valid elevation at only {valid_count}/{len(lon)} AOI samples"
+        )
+    return {
+        "coverage": "AOI_BOUNDS_AND_5_PROBES_PASS",
+        "aoi_projected_bounds": [float(value) for value in projected],
+        "valid_probe_count": valid_count,
+        "probe_count": len(lon),
+    }
+
+
+def download_candidate(
+    candidate: dict[str, Any],
+    destination: Path,
+    bbox: dict[str, float],
+) -> dict[str, Any]:
     tile_name = str(candidate["tile_name"])
     url = (
         f"https://{candidate['bucket']}.s3.amazonaws.com/"
@@ -119,26 +197,31 @@ def download_candidate(candidate: dict[str, Any], destination: Path) -> dict[str
             "Missing rasterio. Install Tools/WorldBuild/requirements.txt before validating the DEM."
         ) from exc
 
-    with rasterio.open(destination) as raster:
-        if raster.crs is None or raster.width < 100 or raster.height < 100:
-            destination.unlink(missing_ok=True)
-            raise RuntimeError("Downloaded Copernicus tile has missing CRS or implausible dimensions")
-        source_bounds = raster.bounds
-        details = {
-            "crs": raster.crs.to_string(),
-            "width": raster.width,
-            "height": raster.height,
-            "band_count": raster.count,
-            "dtype": raster.dtypes[0] if raster.count else None,
-            "nodata": raster.nodata,
-            "bounds": {
-                "left": float(source_bounds.left),
-                "bottom": float(source_bounds.bottom),
-                "right": float(source_bounds.right),
-                "top": float(source_bounds.top),
-            },
-            "transform": [float(value) for value in raster.transform[:6]],
-        }
+    try:
+        with rasterio.open(destination) as raster:
+            if raster.crs is None or raster.width < 100 or raster.height < 100 or raster.count < 1:
+                raise RuntimeError("Downloaded Copernicus tile has missing CRS or implausible dimensions")
+            source_bounds = raster.bounds
+            coverage = validate_raster_coverage(raster, bbox)
+            details = {
+                "crs": raster.crs.to_string(),
+                "width": raster.width,
+                "height": raster.height,
+                "band_count": raster.count,
+                "dtype": raster.dtypes[0] if raster.count else None,
+                "nodata": raster.nodata,
+                "bounds": {
+                    "left": float(source_bounds.left),
+                    "bottom": float(source_bounds.bottom),
+                    "right": float(source_bounds.right),
+                    "top": float(source_bounds.top),
+                },
+                "transform": [float(value) for value in raster.transform[:6]],
+                "aoi_coverage": coverage,
+            }
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
 
     return {
         **candidate,
@@ -154,10 +237,11 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, default=MANIFEST_DEFAULT)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument(
-        "--allow-glo90-fallback",
-        action="store_true",
+        "--no-glo90-fallback",
+        action="store_false",
+        dest="allow_glo90_fallback",
         default=True,
-        help="Use GLO-90 if the exact GLO-30 Public tile is unavailable (default: enabled).",
+        help="Fail rather than use the coarser 90 m DSM if GLO-30 Public is unavailable.",
     )
     args = parser.parse_args()
 
@@ -178,7 +262,7 @@ def main() -> int:
         if index > 0 and not args.allow_glo90_fallback:
             break
         try:
-            selected = download_candidate(candidate, output)
+            selected = download_candidate(candidate, output, bbox)
             break
         except urllib.error.HTTPError as exc:
             failures.append(
