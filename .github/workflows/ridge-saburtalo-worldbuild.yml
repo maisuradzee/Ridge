@@ -36,6 +36,7 @@ jobs:
             Tools/WorldBuild/validate_worldbuild.py \
             Tools/WorldBuild/validate_world_package.py \
             Tools/WorldBuild/analyze_saburtalo_import_extent.py \
+            Tools/WorldBuild/validate_saburtalo_terrain.py \
             Content/Python/ridge_import_saburtalo.py
 
       - name: Install coordinate transform dependency for extent analysis
