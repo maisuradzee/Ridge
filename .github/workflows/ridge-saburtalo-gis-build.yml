@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   issues: write
   pull-requests: write
 
@@ -56,7 +57,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: ridge-saburtalo-gis-package
-          run-id: 46845526749
+          run-id: 47880977741
           github-token: \${{ secrets.GITHUB_TOKEN }}
           path: _osm_fallback
 
@@ -71,9 +72,9 @@ jobs:
           path = Path("RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json")
           raw = json.loads(path.read_text(encoding="utf-8"))
           raw["fetch_mode"] = "retained_verified_snapshot"
-          raw["fallback_snapshot_source_run_id"] = 46845526749
+          raw["fallback_snapshot_source_run_id"] = 47880977741
           path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
-          print("Using verified OSM snapshot from workflow run 46845526749")
+          print("Using verified OSM snapshot from workflow run 47880977741")
           PY
           python Tools/WorldBuild/prepare_saburtalo_world.py --raw RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json --dem RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif --elevation-model DSM
       - name: Produce buffered 2017 x 2017 Landscape heightmap
