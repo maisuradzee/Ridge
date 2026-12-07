@@ -63,13 +63,70 @@ def expand_projected_bounds(
     )
 
 
+def load_elevation_source_metadata(
+    dem_path: Path,
+    surface_model_kind: str,
+) -> dict[str, object]:
+    """Load downloader provenance and reject DSM/DTM label mismatches."""
+    sidecar = dem_path.with_suffix(".json")
+    if not sidecar.is_file():
+        return {
+            "source": "operator_supplied_raster",
+            "selected_dataset": None,
+            "worlddem_product": None,
+            "source_resolution_m": None,
+            "adapted_data_notice": (
+                "The elevation raster was supplied by the build operator. "
+                "Retain its original source attribution and licence."
+            ),
+            "required_disclaimer": None,
+            "vertical_datum": None,
+            "sha256": None,
+            "download_url": None,
+        }
+
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    if payload.get("schema") != "ridge.saburtalo.dem-source.v1":
+        return {
+            "source": "operator_supplied_raster",
+            "selected_dataset": None,
+            "worlddem_product": None,
+            "source_resolution_m": None,
+            "adapted_data_notice": (
+                "The elevation raster was supplied by the build operator. "
+                "Retain its original source attribution and licence."
+            ),
+            "required_disclaimer": None,
+            "vertical_datum": None,
+            "sha256": None,
+            "download_url": None,
+        }
+    declared_kind = payload.get("surface_model_kind")
+    if declared_kind != surface_model_kind:
+        raise ValueError(
+            f"DEM sidecar declares {declared_kind!r}, but the build requested "
+            f"{surface_model_kind!r}. Do not relabel a DSM as a DTM or vice versa."
+        )
+    return {
+        "source": payload.get("source", "Copernicus DEM"),
+        "selected_dataset": payload.get("selected_dataset"),
+        "worlddem_product": payload.get("worlddem_product"),
+        "source_resolution_m": payload.get("source_resolution_m"),
+        "adapted_data_notice": payload.get("adapted_data_notice"),
+        "required_disclaimer": payload.get("required_disclaimer"),
+        "vertical_datum": payload.get("vertical_datum"),
+        "sha256": payload.get("sha256"),
+        "download_url": payload.get("download_url"),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dem", type=Path, required=True, help="Local source GeoTIFF, e.g. Copernicus GLO-30")
+    parser.add_argument("--dem", type=Path, required=True, help="Local source GeoTIFF, e.g. Copernicus GLO-30 or GLO-90")
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--size", type=int, default=2017, help="Landscape heightmap dimension; default 2017")
     parser.add_argument("--surface-model-kind", choices=("DSM", "DTM"), default="DSM",
-                        help="Declare source raster type; Copernicus GLO-30 is a DSM, not a bare-earth DTM")
+                        help="Declare source raster type; Copernicus GLO-30 and GLO-90 are DSMs, not bare-earth DTMs")
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
 
@@ -77,6 +134,10 @@ def main() -> int:
         parser.error("--size must be at least 2")
     if not args.dem.is_file():
         parser.error(f"DEM file not found: {args.dem}")
+    try:
+        source_metadata = load_elevation_source_metadata(args.dem, args.surface_model_kind)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        parser.error(f"Invalid elevation source metadata: {exc}")
 
     try:
         import numpy as np
@@ -181,10 +242,18 @@ def main() -> int:
         "source_dem": str(args.dem),
         "source_dem_crs": source_crs,
         "source_model_type": args.surface_model_kind,
-        "source_notice": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
-        "subsequent_user_disclaimer": "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.",
+        "source": source_metadata.get("source"),
+        "selected_dataset": source_metadata.get("selected_dataset"),
+        "worlddem_product": source_metadata.get("worlddem_product"),
+        "source_resolution_m": source_metadata.get("source_resolution_m"),
+        "source_vertical_datum": source_metadata.get("vertical_datum"),
+        "source_sha256": source_metadata.get("sha256"),
+        "source_download_url": source_metadata.get("download_url"),
+        "source_notice": source_metadata.get("adapted_data_notice"),
+        "subsequent_user_disclaimer": source_metadata.get("required_disclaimer"),
         "source_model_warning": (
-            "Copernicus GLO-30 is a Digital Surface Model (DSM) and includes buildings, infrastructure and vegetation; it is not bare-earth terrain."
+            f"{source_metadata.get('selected_dataset') or 'The declared DSM'} is a Digital Surface Model "
+            "and includes buildings, infrastructure and vegetation; it is not bare-earth terrain."
             if args.surface_model_kind == "DSM" else
             "The supplied raster is declared by the operator to be a bare-earth DTM; verify survey date, vertical datum, resolution and coverage."
         ),
@@ -237,7 +306,14 @@ def main() -> int:
                 "Verify Landscape import row orientation in UE 5.8; the PNG first row represents north."
             ),
         },
-        "source_resolution_warning": "Resampling does not add detail. GLO-30 has approximately 30 m source spacing; curb, stair, retaining-wall and building-pad corrections need finer survey data.",
+        "source_resolution_warning": (
+            f"Resampling does not add detail. The selected source has nominal "
+            f"{source_metadata.get('source_resolution_m')} m spacing "
+            f"({source_metadata.get('selected_dataset')}); curb, stair, retaining-wall "
+            "and building-pad corrections need finer survey data."
+            if source_metadata.get("source_resolution_m") else
+            "Resampling does not add detail. Source resolution must be taken from the operator-supplied GeoTIFF metadata; curb, stair, retaining-wall and building-pad corrections need finer survey data."
+        ),
         "height_encoding": "16-bit unsigned PNG, 0=min elevation, 65535=max elevation; import using the transform above.",
     }
     report_path = output.with_suffix(".json")
