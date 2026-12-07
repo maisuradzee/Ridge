@@ -9,6 +9,7 @@ import math
 import re
 import sys
 import time
+import xml.etree.ElementTree as ET
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -204,7 +205,158 @@ def overpass_query(bbox: dict[str, float]) -> str:
     return "[out:json][timeout:180];\n(\n" + "\n".join(selectors) + "\n);\nout geom;"
 
 
-def fetch_overpass(query: str) -> dict[str, Any]:
+def fetch_osm_api_map(bbox: dict[str, float]) -> dict[str, Any]:
+    """Fallback to the official OSM API bbox endpoint and reconstruct full way geometry.
+
+    The official map endpoint returns all nodes in the bbox and all nodes referenced
+    by ways that touch the bbox. It does not provide Overpass-style way geometry, so
+    this adapter resolves each way's ordered node references before handing the
+    snapshot to the common feature builder.
+    """
+    west, south, east, north = (
+        float(bbox["west"]), float(bbox["south"]),
+        float(bbox["east"]), float(bbox["north"]),
+    )
+    if not (west < east and south < north):
+        raise ValueError("OSM API bbox must have positive width and height")
+    if (east - west) * (north - south) > 0.25:
+        raise ValueError("OSM API bbox exceeds the conservative 0.25 square-degree fallback limit")
+
+    query = urllib.parse.urlencode({
+        "bbox": f"{west:.6f},{south:.6f},{east:.6f},{north:.6f}"
+    })
+    endpoint = "https://api.openstreetmap.org/api/0.6/map?" + query
+    request = urllib.request.Request(
+        endpoint,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/xml",
+        },
+        method="GET",
+    )
+    with urllib.request.urlopen(request, timeout=180) as response:
+        payload = response.read()
+    root = ET.fromstring(payload)
+    if root.tag != "osm":
+        raise ValueError("Official OSM API response root is not <osm>")
+
+    nodes: dict[int, dict[str, Any]] = {}
+    for element in root.findall("node"):
+        try:
+            node_id = int(element.attrib["id"])
+            latitude = float(element.attrib["lat"])
+            longitude = float(element.attrib["lon"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("OSM API returned a malformed node") from exc
+        tags = {
+            tag.attrib["k"]: tag.attrib["v"]
+            for tag in element.findall("tag")
+            if "k" in tag.attrib and "v" in tag.attrib
+        }
+        nodes[node_id] = {
+            "type": "node",
+            "id": node_id,
+            "lat": latitude,
+            "lon": longitude,
+            "tags": tags,
+        }
+
+    elements: list[dict[str, Any]] = [
+        node for node in nodes.values() if node.get("tags")
+    ]
+    incomplete_ways = 0
+    total_ways = 0
+    for element in root.findall("way"):
+        total_ways += 1
+        try:
+            way_id = int(element.attrib["id"])
+            references = [int(node.attrib["ref"]) for node in element.findall("nd")]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("OSM API returned a malformed way") from exc
+        if len(references) < 2:
+            incomplete_ways += 1
+            continue
+        if any(reference not in nodes for reference in references):
+            incomplete_ways += 1
+            continue
+        tags = {
+            tag.attrib["k"]: tag.attrib["v"]
+            for tag in element.findall("tag")
+            if "k" in tag.attrib and "v" in tag.attrib
+        }
+        if not tags:
+            continue
+        geometry = [
+            {"lat": nodes[reference]["lat"], "lon": nodes[reference]["lon"]}
+            for reference in references
+        ]
+        elements.append({
+            "type": "way",
+            "id": way_id,
+            "tags": tags,
+            "geometry": geometry,
+        })
+
+    if not elements:
+        raise RuntimeError("Official OSM API returned no tagged nodes or reconstructable ways")
+
+    return {
+        "version": 0.6,
+        "generator": root.attrib.get("generator", "OpenStreetMap API"),
+        "osm3s": {
+            "timestamp_osm_base": root.attrib.get("timestamp"),
+        },
+        "fetch_mode": "osm_api_map",
+        "source_api": endpoint,
+        "osm_api_total_ways": total_ways,
+        "osm_api_incomplete_ways": incomplete_ways,
+        "elements": elements,
+    }
+
+
+def fetch_overpass(query: str, bbox: dict[str, float] | None = None) -> dict[str, Any]:
+    body = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    errors: list[str] = []
+    for endpoint in OVERPASS_ENDPOINTS:
+        request = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={
+                "User-Agent": USER_AGENT,
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            # Overpass serializes full way geometry; allow its declared query timeout.
+            with urllib.request.urlopen(request, timeout=210) as response:
+                payload = response.read()
+            result = json.loads(payload.decode("utf-8"))
+            if not isinstance(result.get("elements"), list):
+                raise ValueError("Overpass response does not contain an elements array")
+            result["fetch_mode"] = "overpass"
+            result["source_api"] = endpoint
+            return result
+        except urllib.error.HTTPError as exc:
+            errors.append(f"{endpoint}: HTTP {exc.code}: {exc.reason}")
+            if exc.code in {401, 403, 404, 406, 429}:
+                # Do not hammer public mirrors or continue repeating a blocked request.
+                break
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            errors.append(f"{endpoint}: {exc}")
+        time.sleep(2.0)
+
+    if bbox is not None:
+        try:
+            fallback = fetch_osm_api_map(bbox)
+            fallback["overpass_failures"] = errors
+            return fallback
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ET.ParseError, ValueError, RuntimeError) as exc:
+            errors.append(f"https://api.openstreetmap.org/api/0.6/map: {exc}")
+    raise RuntimeError("All OSM vector sources failed:\n" + "\n".join(errors))
+
+
     body = urllib.parse.urlencode({"data": query}).encode("utf-8")
     errors: list[str] = []
     for endpoint in OVERPASS_ENDPOINTS:
@@ -721,12 +873,12 @@ def main() -> int:
 
     if raw_path.exists() and not args.refresh:
         raw = json.loads(raw_path.read_text(encoding="utf-8"))
-        fetch_mode = "cache"
+        fetch_mode = str(raw.get("fetch_mode") or "cache")
     else:
         query = overpass_query(bbox)
-        raw = fetch_overpass(query)
+        raw = fetch_overpass(query, bbox)
         raw_path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
-        fetch_mode = "overpass"
+        fetch_mode = str(raw.get("fetch_mode") or "overpass")
 
     dem_dataset = None
     dem_sampler = None
@@ -787,6 +939,8 @@ def main() -> int:
             "display_name": manifest["display_name"],
             "built_at_utc": datetime.now(timezone.utc).isoformat(),
             "fetch_mode": fetch_mode,
+            "source_api": raw.get("source_api"),
+            "osm_api_incomplete_ways": raw.get("osm_api_incomplete_ways", 0),
             "osm_snapshot_timestamp": raw.get("osm3s", {}).get("timestamp_osm_base"),
             "source_crs": coords["source_crs"],
             "projected_crs": coords["projected_crs"],
@@ -850,7 +1004,10 @@ def main() -> int:
             "Building bases on DSM are approximated from nearby road surface samples; these are not surveyed foundation elevations.",
             "For final road crowns, building pads, stairs and ramps, supply a survey-grade DTM and pass --elevation-model DTM.",
             "No --dem means elevation samples are not attached; the UE greybox uses a flat zero-height placeholder."
-        ],
+        ] + ([
+            "The OSM API bbox fallback reconstructs way geometry from node references but does not assemble relation-only multipolygon geometry.",
+            f"The OSM API fallback skipped {raw.get('osm_api_incomplete_ways', 0)} ways with incomplete node references."
+        ] if fetch_mode == "osm_api_map" else []),
     }
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({
