@@ -247,14 +247,16 @@ def analyze_import_extent(
         outside_vertices += outside
         if outside:
             features_with_outside_vertices += 1
+        feature_outside_world_clip = 0
         if clip_bounds is not None:
-            outside_world_clip_vertices += sum(
+            feature_outside_world_clip = sum(
                 not (
                     clip_bounds["min_x_m"] <= x <= clip_bounds["max_x_m"]
                     and clip_bounds["min_y_m"] <= y <= clip_bounds["max_y_m"]
                 )
                 for x, y in points
             )
+            outside_world_clip_vertices += feature_outside_world_clip
 
         center = props.get("center_local_m")
         if (
@@ -294,7 +296,7 @@ def analyze_import_extent(
                         round(feature_max_x, 3), round(feature_max_y, 3),
                     ],
                     "span_m": round(max(feature_max_x - feature_min_x, feature_max_y - feature_min_y), 3),
-                    "outside_buffer_vertices": outside_world_clip_vertices,
+                    "outside_buffer_vertices": feature_outside_world_clip,
                 })
 
         width = feature_max_x - feature_min_x
