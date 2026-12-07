@@ -105,6 +105,7 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         self.assertIn("prepare_saburtalo_world.py --refresh --dem", self.source)
         self.assertIn("build_saburtalo_heightmap.py --dem", self.source)
         self.assertIn("validate_saburtalo_terrain.py", self.source)
+        self.assertIn("--dem RIDGE_GIS\\Data\\WorldBuild\\raw\\saburtalo_copernicus_dem.tif", self.source)
         self.assertIn("ridge_saburtalo_terrain_import_preflight.json", self.source)
         self.assertIn("Terrain preflight checks the 16-bit heightmap", self.source)
 
