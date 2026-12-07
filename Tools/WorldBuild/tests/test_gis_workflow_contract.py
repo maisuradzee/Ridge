@@ -23,7 +23,7 @@ class SaburtaloGISWorkflowTests(unittest.TestCase):
     def test_live_osm_failure_uses_the_last_verified_snapshot(self) -> None:
         self.assertIn("id: live_osm", self.source)
         self.assertIn("steps.live_osm.outcome == 'failure'", self.source)
-        self.assertIn("run-id: 46845526749", self.source)
+        self.assertIn("run-id: 47880977741", self.source)
         self.assertIn("_osm_fallback/WorldBuild/raw/saburtalo_overpass.json", self.source)
         self.assertIn("retained_verified_snapshot", self.source)
         self.assertIn("fallback_snapshot_source_run_id", self.source)
