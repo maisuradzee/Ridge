@@ -159,7 +159,7 @@ The UE 5.8 native acceptance workflow now builds its own GIS and elevation input
 
 1. Download the Copernicus GLO-30 Public tile for the Saburtalo 1° cell from the public AWS bucket. If the GLO-30 tile is unpublished/unavailable, try GLO-90; the selected product and exact 30 m or 90 m resolution are written to a sidecar manifest with SHA-256.
 2. Validate the GeoTIFF CRS, dimensions, complete projected AOI coverage and five valid elevation probes (the four inset AOI corners and centre). A tile with incomplete bounds or nodata probes is rejected before GIS sampling.
-3. Fetch OSM geometry with Overpass. When the public Overpass mirrors fail, fall back to the official OSM API bbox endpoint and reconstruct way geometry from ordered node references. The API fallback records ways that could not be reconstructed; relation-only multipolygon assembly remains a known gap in that fallback.
+3. Fetch OSM geometry with Overpass. When the public Overpass mirrors fail, fall back to the official OSM API in a 4×4 grid of bounded bbox requests. Merge duplicate nodes/ways by OSM identity and highest version, then reconstruct ways only when all referenced node coordinates are present. Incomplete ways are counted and excluded. Relation-only multipolygon assembly remains a known gap in this fallback. Tagged OSM nodes are classified as point features (POI/tree), never as road/rail/waterway LineStrings.
 4. Build the GeoJSON from that OSM snapshot while sampling the same Copernicus raster onto feature vertices as DSM, then validate the package and import extent.
 5. Build a 2017 × 2017 16-bit heightmap over the same projected AOI plus the configured 512 m context buffer. Its report records source resolution, coverage, vertical range and Landscape transform. The output grid is resampled; it does not create finer source terrain information.
 6. Build Game, Editor and Dedicated Server targets on the isolated UE 5.8 Windows runner, import the Saburtalo procedural greybox into `SB_Blockout_01`, and optionally build HLOD proxies. The run archives OSM, DSM, GeoJSON, heightmap, SHA-256 provenance, UBT/UHT logs and Editor import evidence.
@@ -169,3 +169,15 @@ The UE 5.8 native acceptance workflow now builds its own GIS and elevation input
 **Data source:** Copernicus DEM GLO-30 Public and GLO-90 are hosted as public AWS S3 datasets. GLO-30 Public availability is limited by unpublished country tiles; both products use a 1° tile index with `10` for GLO-30 and `30` for GLO-90 in the filename convention. `【turn474911search0】【turn474911search2】` The source is a Digital Surface Model rather than a bare-earth DTM. `【turn474911search8】`
 
 **OSM source:** the official map API accepts a `bbox=left,bottom,right,top` request and includes referenced nodes for ways crossing the box, which enables reconstruction of complete way geometry in the fallback path. `【turn163114search0】` Public Overpass mirrors can return 502/504 during high load, which is why the new fallback is used. `【turn163114search3】`
+
+## Terrain import preflight — 2026-12-07
+
+Before the GIS workflow uploads its artifact, `Tools/WorldBuild/validate_saburtalo_terrain.py` validates the generated Landscape source package:
+
+- PNG must be a 16-bit unsigned grayscale heightmap with the exact 2017×2017 dimensions, full unsigned range and complete sample coverage.
+- Heightmap report bounds are recalculated from the manifest AOI + 512 m buffer and checked against the local GIS world origin.
+- X/Y scale, Z scale and Landscape actor Z are recalculated from vertex bounds and elevation range; pixel-centre alignment, N vertices/N−1 intervals and north/south row metadata are required.
+- The DSM/DTM label, Copernicus product, source resolution, vertical datum, attribution and disclaimer must agree across the DEM sidecar, heightmap report and GeoJSON package.
+- The preflight computes SHA-256 from the actual GeoTIFF bytes and compares it to the sidecar, heightmap report and GeoJSON provenance. A mismatched raster is rejected.
+
+This is an import-source contract, not evidence that a Landscape actor has been created. The native UE 5.8 Editor must still import the PNG, verify row orientation/transform against the roads and procedural mesh, then save and visually inspect the actor before the Landscape gate can pass.
