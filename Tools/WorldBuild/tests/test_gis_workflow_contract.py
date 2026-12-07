@@ -78,14 +78,15 @@ class SaburtaloUE58AcceptanceWorkflowTests(unittest.TestCase):
         path = ROOT / ".github" / "workflows" / "ridge-saburtalo-ue58-acceptance.yml"
         cls.source = path.read_text(encoding="utf-8")
 
-    def test_native_acceptance_is_push_triggered_and_restricted_to_isolated_windows_runner(self) -> None:
+    def test_native_acceptance_is_manual_and_restricted_to_isolated_windows_runner(self) -> None:
         self.assertIn("workflow_dispatch:", self.source)
-        self.assertIn("\n  push:", self.source)
+        self.assertNotIn("\\n  push:", self.source)
         self.assertIn("codex/ridge-saburtalo-worldbuild", self.source)
         self.assertNotIn("gis_workflow_run_id", self.source)
         self.assertIn("self-hosted, Windows, X64, ridge-ue58", self.source)
         self.assertIn("refs/heads/codex/ridge-saburtalo-worldbuild", self.source)
-        self.assertNotIn("\\${{ ", self.source)
+        self.assertNotIn("\\\\${{ ", self.source)
+
 
     def test_builds_game_editor_and_dedicated_server_with_ue58(self) -> None:
         self.assertIn("Run-UE58BotLabBuild.ps1", self.source)
