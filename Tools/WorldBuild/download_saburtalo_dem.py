@@ -279,6 +279,16 @@ def main() -> int:
     if selected is None:
         raise SystemExit("Could not obtain a public Copernicus elevation tile:\n" + "\n".join(failures))
 
+    worlddem_product = "WorldDEM-30" if selected["resolution_m"] == 30 else "WorldDEM-90"
+    adapted_data_notice = (
+        f"produced using Copernicus {worlddem_product} © DLR e.V. 2010-2014 and "
+        "© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the "
+        "European Union and ESA; all rights reserved."
+    )
+    required_disclaimer = (
+        f"The organisations in charge of the Copernicus programme by law or by delegation "
+        f"do not incur any liability for any use of the Copernicus {worlddem_product}."
+    )
     sidecar = {
         "schema": "ridge.saburtalo.dem-source.v1",
         "downloaded_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -286,7 +296,10 @@ def main() -> int:
         "vertical_datum": "EGM2008 (EPSG:3855)",
         "source": "Copernicus DEM",
         "selected_dataset": selected["dataset"],
+        "worlddem_product": worlddem_product,
         "source_resolution_m": selected["resolution_m"],
+        "adapted_data_notice": adapted_data_notice,
+        "required_disclaimer": required_disclaimer,
         "tile_name": selected["tile_name"],
         "download_url": selected["url"],
         "file": str(output),
@@ -296,10 +309,6 @@ def main() -> int:
         "area_of_interest": bbox,
         "license": "Copernicus WorldDEM licence; free use subject to attribution and disclaimer terms",
         "required_attribution": ATTRIBUTION,
-        "required_disclaimer": (
-            "The organisations in charge of the Copernicus programme by law or by delegation "
-            "do not incur any liability for any use of the Copernicus WorldDEM-30."
-        ),
         "limitations": [
             "This is a Digital Surface Model (DSM), not a bare-earth DTM.",
             "Buildings, infrastructure and vegetation can influence elevations.",
