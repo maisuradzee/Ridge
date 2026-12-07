@@ -181,3 +181,14 @@ Before the GIS workflow uploads its artifact, `Tools/WorldBuild/validate_saburta
 - The preflight computes SHA-256 from the actual GeoTIFF bytes and compares it to the sidecar, heightmap report and GeoJSON provenance. A mismatched raster is rejected.
 
 This is an import-source contract, not evidence that a Landscape actor has been created. The native UE 5.8 Editor must still import the PNG, verify row orientation/transform against the roads and procedural mesh, then save and visually inspect the actor before the Landscape gate can pass.
+
+
+## Buffered-edge route continuity diagnostics — 2026-12-07
+
+`Tools/WorldBuild/analyze_saburtalo_import_extent.py` now also identifies road, rail and waterway source ways whose segments intersect the configured AOI+512 m world-clip rectangle. It uses a Liang–Barsky segment/rectangle intersection test and reports:
+- unique OSM identity and category for each transport way touching/crossing the buffered boundary;
+- which of the west/east/south/north edges it intersects;
+- per-edge and per-category counts;
+- source vertices outside the clip bounds for that feature.
+
+These are **source geometry candidates for visual continuity review**, not proof that the generated clipped mesh is disconnected. The UE importer clips generated triangles to the same rectangle with interpolated Z before 256 m World Partition tile splitting. A real acceptance still requires inspecting the clipped road/rail/waterway endpoints in UE 5.8 PIE and checking whether adjacent playable world sectors are intended to connect. The preflight never treats a line that is wholly outside the buffer as an edge connection.
