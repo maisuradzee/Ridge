@@ -37,7 +37,11 @@ class SaburtaloGISWorkflowTests(unittest.TestCase):
     def test_artifact_contains_raw_source_derived_package_and_qa(self) -> None:
         for path in (
             "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_overpass.json",
+            "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif",
+            "RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.json",
             "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_world.geojson",
+            "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png",
+            "RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.json",
             "RIDGE_GIS/Data/QA/ridge_saburtalo_worldbuild_report.json",
             "ridge_saburtalo_gis_artifact_manifest.json",
         ):
