@@ -82,6 +82,25 @@ class WorldBuildStaticValidationTests(unittest.TestCase):
             for item in report["checks_detail"]
         ))
 
+    def test_static_validation_exposes_native_review_items(self):
+        report = validate_worldbuild(ROOT)
+        self.assertGreaterEqual(report["review_required"], 3)
+        review_items = {item["id"]: item for item in report["review_items"]}
+        self.assertEqual(
+            review_items["hlod_procedural_mesh_compatibility"]["status"],
+            "REVIEW_REQUIRED",
+        )
+        self.assertEqual(
+            review_items["landscape_editor_import"]["status"],
+            "NOT_RUN",
+        )
+        self.assertEqual(
+            review_items["landscape_component_layout_performance"]["status"],
+            "REVIEW_REQUIRED",
+        )
+        self.assertIn("UProceduralMeshComponent",
+                      review_items["hlod_procedural_mesh_compatibility"]["detail"])
+
     def test_importer_validates_geojson_before_map_mutation(self):
         report = validate_worldbuild(ROOT)
         self.assertTrue(any(
