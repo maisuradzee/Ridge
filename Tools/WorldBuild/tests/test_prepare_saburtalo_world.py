@@ -391,5 +391,31 @@ class SaburtaloWorldBuildTests(unittest.TestCase):
         self.assertEqual(props["category"], "building")
 
 
+    def test_dsm_report_warnings_do_not_claim_dem_is_missing(self) -> None:
+        warnings = worldbuild.build_report_warnings(
+            True, "DSM", {"selected_dataset": "Copernicus GLO-90"},
+            "overpass", {},
+        )
+        self.assertTrue(any("GLO-90 is a Digital Surface Model" in item for item in warnings))
+        self.assertFalse(any("No --dem means" in item for item in warnings))
+        self.assertTrue(any("Building bases on DSM are approximated" in item for item in warnings))
+
+    def test_missing_dem_report_warns_about_flat_zero_height_placeholder(self) -> None:
+        warnings = worldbuild.build_report_warnings(
+            False, "DSM", {}, "overpass", {},
+        )
+        self.assertTrue(any("No --dem means elevation samples are not attached" in item for item in warnings))
+        self.assertFalse(any("Building bases on DSM are approximated" in item for item in warnings))
+
+    def test_dtm_report_does_not_add_dsm_building_base_warning(self) -> None:
+        warnings = worldbuild.build_report_warnings(
+            True, "DTM", {"selected_dataset": "Survey DTM"},
+            "osm_api_map_tiled", {"osm_api_incomplete_ways": 2},
+        )
+        self.assertTrue(any("declared DTM must be verified" in item for item in warnings))
+        self.assertFalse(any("Building bases on DSM are approximated" in item for item in warnings))
+        self.assertTrue(any("skipped 2 ways" in item for item in warnings))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
