@@ -1,6 +1,6 @@
 # RIDGE — Saburtalo Landscape import settings (UE 5.8)
 
-**Source:** latest verified GIS + DSM artifact, GitHub Actions run 47885296190 (2026-12-07).  
+**Source:** latest verified GIS + DSM artifact, GitHub Actions run 52066437052 (2026-12-27), artifact ID `17958362427`.  
 **Target map:** `/Game/Maps/Saburtalo_Blockout/SB_Blockout_01`  
 **Heightmap:** `RIDGE_GIS/Data/WorldBuild/generated/saburtalo_height_2017.png`  
 **Source raster:** `RIDGE_GIS/Data/WorldBuild/raw/saburtalo_copernicus_dem.tif`
@@ -99,8 +99,8 @@ After the import, save the map and attach the following evidence to the native a
 
 ## 6. Provenance
 
-- GIS + DSM workflow run: https://github.com/maisuradzee/Ridge/actions/runs/47885296190
+- GIS + DSM workflow run: https://github.com/maisuradzee/Ridge/actions/runs/52066437052
 - Copernicus product: GLO-90 / WorldDEM-90 DSM, 90 m nominal resolution.
 - Source GeoTIFF SHA-256: `e97ed35b1c879eb54a13810a6254a69d1b8969175db31fd16fdc29dc3c01a3f1`
 - Terrain import preflight: `PASS`, 15 checks, 0 failures.
-- Import extent preflight: `REVIEW_REQUIRED`; the separate report lists 25 transport ways touching/crossing the buffered world boundary and must be reviewed in UE.
+- Import extent preflight: `REVIEW_REQUIRED` (5,687 source vertices outside AOI; 1,744 outside buffered clip; 25 transport ways intersect/touch buffered edge); the separate report lists 25 transport ways touching/crossing the buffered world boundary and must be reviewed in UE.
