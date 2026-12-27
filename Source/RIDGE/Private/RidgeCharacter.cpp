@@ -1,6 +1,7 @@
 #include "RidgeCharacter.h"
 #include "RidgeBackendSubsystem.h"
 #include "RidgePlayerState.h"
+#include "RidgeInteractionComponent.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -22,6 +23,8 @@ ARidgeCharacter::ARidgeCharacter()
     MinNetUpdateFrequency = 33.0f;
 
     GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
+
+    InteractionComponent = CreateDefaultSubobject<URidgeInteractionComponent>(TEXT("InteractionComponent"));
 
     bUseControllerRotationPitch = false;
     bUseControllerRotationYaw = false;
@@ -135,6 +138,7 @@ void ARidgeCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
     PlayerInputComponent->BindAction(TEXT("Crouch"), IE_Pressed, this, &ARidgeCharacter::CrouchPressed);
     PlayerInputComponent->BindAction(TEXT("Crouch"), IE_Released, this, &ARidgeCharacter::CrouchReleased);
     PlayerInputComponent->BindAction(TEXT("AcceptDelivery"), IE_Pressed, this, &ARidgeCharacter::RequestDeliveryJob);
+    PlayerInputComponent->BindAction(TEXT("Interact"), IE_Pressed, this, &ARidgeCharacter::TryInteract);
 }
 
 void ARidgeCharacter::MoveForward(float Value)
@@ -152,6 +156,14 @@ void ARidgeCharacter::MoveRight(float Value)
     {
         const FRotator YawRotation(0.0f, Controller->GetControlRotation().Yaw, 0.0f);
         AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y), Value);
+    }
+}
+
+void ARidgeCharacter::TryInteract()
+{
+    if (InteractionComponent)
+    {
+        InteractionComponent->TryInteract();
     }
 }
 

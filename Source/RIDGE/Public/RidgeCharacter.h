@@ -5,6 +5,7 @@
 #include "RidgeCharacter.generated.h"
 
 class UCameraComponent;
+class URidgeInteractionComponent;
 class USpringArmComponent;
 class UStaticMeshComponent;
 
@@ -29,6 +30,9 @@ protected:
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
+    UPROPERTY(VisibleAnywhere, Category = "RIDGE|Interaction")
+    TObjectPtr<URidgeInteractionComponent> InteractionComponent;
+
     UPROPERTY(VisibleAnywhere, Category = "RIDGE|Camera")
     TObjectPtr<USpringArmComponent> CameraBoom;
 
@@ -74,6 +78,7 @@ private:
     void SprintPressed();
     void SprintReleased();
     void RequestDeliveryJob();
+    void TryInteract();
 
     UFUNCTION(Server, Reliable)
     void ServerRequestDeliveryJob();
