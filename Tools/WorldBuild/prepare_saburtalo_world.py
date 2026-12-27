@@ -901,6 +901,49 @@ def run_self_test(manifest: dict[str, Any]) -> None:
     print("WorldBuild helper self-test: PASS (4/4)")
 
 
+def build_report_warnings(
+    has_dem: bool,
+    elevation_model: str,
+    dem_source_metadata: dict[str, Any],
+    fetch_mode: str,
+    raw: dict[str, Any],
+) -> list[str]:
+    """Return only warnings that match the elevation inputs actually used."""
+    warnings = [
+        "OSM geometry completeness depends on local mapping coverage.",
+        "Estimated building heights and road widths are visual proxies, not survey measurements.",
+        "The AOI is a gameplay authoring rectangle, not an official administrative boundary.",
+        "Terrain, materials, building interiors, navigation and runtime behavior are separate acceptance gates.",
+    ]
+
+    if has_dem and elevation_model == "DSM":
+        dataset = dem_source_metadata.get("selected_dataset") or "The declared DSM"
+        warnings.append(
+            f"{dataset} is a Digital Surface Model and includes buildings/vegetation; "
+            "do not treat it as bare-earth ground truth."
+        )
+        warnings.extend([
+            "Building bases on DSM are approximated from nearby road surface samples; these are not surveyed foundation elevations.",
+            "For final road crowns, building pads, stairs and ramps, supply a survey-grade DTM and pass --elevation-model DTM.",
+        ])
+    elif has_dem and elevation_model == "DTM":
+        warnings.append(
+            "The declared DTM must be verified as bare-earth, correctly dated and vertically referenced."
+        )
+    else:
+        warnings.extend([
+            "No DEM/DTM source has been applied.",
+            "No --dem means elevation samples are not attached; the UE greybox uses a flat zero-height placeholder.",
+        ])
+
+    if fetch_mode in {"osm_api_map", "osm_api_map_tiled"}:
+        warnings.extend([
+            "The OSM API bbox fallback reconstructs way geometry from node references but does not assemble relation-only multipolygon geometry.",
+            f"The OSM API fallback skipped {raw.get('osm_api_incomplete_ways', 0)} ways with incomplete node references.",
+        ])
+    return warnings
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=MANIFEST_DEFAULT)
@@ -1088,26 +1131,9 @@ def main() -> int:
         "projected_crs": coords["projected_crs"],
         "world_origin": package["metadata"]["world_origin"],
         "output_path": str(output_path.relative_to(ROOT)) if output_path.is_relative_to(ROOT) else str(output_path),
-        "warnings": [
-            "OSM geometry completeness depends on local mapping coverage.",
-            "Estimated building heights and road widths are visual proxies, not survey measurements.",
-            "The AOI is a gameplay authoring rectangle, not an official administrative boundary.",
-            "Terrain, materials, building interiors, navigation and runtime behavior are separate acceptance gates.",
-            (
-                f"{dem_source_metadata.get('selected_dataset') or 'The declared DSM'} is a Digital Surface Model "
-                "and includes buildings/vegetation; do not treat it as bare-earth ground truth."
-                if args.dem and args.elevation_model == "DSM" else
-                "The declared DTM must be verified as bare-earth, correctly dated and vertically referenced."
-                if args.dem and args.elevation_model == "DTM" else
-                "No DEM/DTM source has been applied."
-            ),
-            "Building bases on DSM are approximated from nearby road surface samples; these are not surveyed foundation elevations.",
-            "For final road crowns, building pads, stairs and ramps, supply a survey-grade DTM and pass --elevation-model DTM.",
-            "No --dem means elevation samples are not attached; the UE greybox uses a flat zero-height placeholder."
-        ] + ([
-            "The OSM API bbox fallback reconstructs way geometry from node references but does not assemble relation-only multipolygon geometry.",
-            f"The OSM API fallback skipped {raw.get('osm_api_incomplete_ways', 0)} ways with incomplete node references."
-        ] if fetch_mode in {"osm_api_map", "osm_api_map_tiled"} else []),
+        "warnings": build_report_warnings(
+            bool(args.dem), args.elevation_model, dem_source_metadata, fetch_mode, raw
+        ),
     }
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({
