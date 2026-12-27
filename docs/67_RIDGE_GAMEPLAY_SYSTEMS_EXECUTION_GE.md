@@ -6,11 +6,11 @@
 
 ## ბოლო გადამოწმება — 2026-12-27
 
-- Branch: `codex/ridge-saburtalo-worldbuild`; ბოლო დადასტურებული source HEAD: `c692bc4e6fb97aebf1834334c81c069f79108cff`.
+- Branch: `codex/ridge-saburtalo-worldbuild`; PR #4-ის მიმდინარე branch state-ის გადამოწმება შესრულებულია 2026-12-27.
 - PR #4 კვლავ **Draft / open** მდგომარეობაშია; არ არის merge.
 - GIS package build [run 47885296190](https://github.com/maisuradzee/Ridge/actions/runs/47885296190): **45,823 OSM features**; Copernicus **GLO-90 DSM, 90 m**; 2017 × 2017 16-bit heightmap, 100% coverage; terrain import preflight **15/15 PASS**; package validation **PASS_WITH_WARNINGS, 0 errors**.
 - Import extent preflight არის **REVIEW_REQUIRED**: 5,673 წყაროს vertex AOI-ს გარეთაა, ხოლო 25 road/rail/waterway way კვეთს ან ეხება buffered world clip-ის კიდეს. ეს უნდა გადაიხედოს UE-ში, სანამ საზღვრის საბოლოო continuity ჩაითვლება.
-- ბოლო Push CI [run 47886541121](https://github.com/maisuradzee/Ridge/actions/runs/47886541121) და PR CI [run 47886555953](https://github.com/maisuradzee/Ridge/actions/runs/47886555953) წარმატებულია: **56/56 static checks PASS; 118/118 Python tests PASS**.
+- ბოლო Push CI [run 52066445584](https://github.com/maisuradzee/Ridge/actions/runs/52066445584) და PR CI [run 52066450100](https://github.com/maisuradzee/Ridge/actions/runs/52066450100) წარმატებულია: **56/56 static checks PASS; 119/119 Python tests PASS**. Static report ცალკე აჩვენებს 3 review item-ს: HLOD source compatibility, Landscape-ის რეალური Editor import და component layout-ის performance comparison.
 - ეს შედეგები არ უდრის Unreal Engine build-ს. UE 5.8 Game/Editor/Dedicated Server UBT/UHT, Editor import, Landscape actor, collision, NavMesh, HLOD proxy generation, World Partition PIE და Dedicated Server runtime ამ commit-ზე ჯერ არ არის დადასტურებული.
 - HLOD-ის დამატებითი ცნობილი საკითხი: გენერირებული წყაროები ამჟამად `UProceduralMeshComponent`-ია; standard Mesh Simplify source eligibility მოითხოვს native Editor-ში დადასტურებას ან static-mesh bake/custom builder-ს.
 - Landscape heightmap მზადაა, მაგრამ actor ჯერ არ შექმნილა. Import settings-ში Epic-ის 2×2-sections/16×16-components ვარიანტი და 1×1/32×32 streaming ალტერნატივა უნდა A/B შემოწმდეს 256 m World Partition setup-ის მიმართ.
@@ -27,7 +27,7 @@
 | UE 5.8 targets | Game/Editor/Server target files და manual Windows build workflow | UBT + UHT სამი target-ისთვის |
 | Saburtalo import | 256m World Partition mesh clipping, staged import, QA report, PlayerStart fallback | Editor-ის მიერ შენახული map და import report |
 
-**მიმდინარე საზღვარი:** GIS პაკეტის რეალური GeoJSON/DEM ფაილები რეპოზიტორიაში ჩადებული არ არის. მათი გენერაცია მოითხოვს GIS fetch-სა და ადგილობრივ DEM/DTM raster-ს. ამ სამუშაო სივრცეში Windows UE 5.8 toolchain და Editor არ არის ხელმისაწვდომი; შესაბამისად native build/import შედეგი PASS-ად არ ფიქსირდება.
+**მიმდინარე საზღვარი:** GIS პაკეტი გენერირებულია და ხელმისაწვდომია GitHub Actions artifact-ში (run 47885296190); წყარო ფაილები branch-ში commit-ებული არ არის. დადასტურებული raster არის GLO-90 DSM და არა bare-earth DTM. Native UE 5.8 toolchain/Editor acceptance-ის შედეგი ჯერ არ არსებობს; შესაბამისად native build/import PASS-ად არ ფიქსირდება.
 
 ### B. Landscape → Collision/NavMesh → HLOD → World Partition streaming
 
