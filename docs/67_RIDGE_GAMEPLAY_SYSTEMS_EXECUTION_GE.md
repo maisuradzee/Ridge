@@ -242,3 +242,17 @@ This reduces unbounded import growth from long OSM crossing ways. It does not re
 **Latest branch static CI:** push run `47885325753` and PR run `47885336147` on commit `a527276235ed1e99e92dc795c37c786549f0573c` — **56/56 static checks PASS; 118/118 Python tests PASS**.
 
 **Still not accepted:** a generated heightmap is not a Landscape actor. The actual UE 5.8 Landscape import, row orientation in the Editor, road/terrain visual alignment, collision and physics, NavMesh bake, HLOD proxy assets, PIE streaming, two-client Dedicated Server and 500-CCU runtime tests still require the isolated Windows UE 5.8 runner. The current workflow must keep these as NOT_RUN until it produces native evidence.
+## Saburtalo WorldBuild gate refresh — 2026-12-27
+
+**Latest verified GIS artifact:** [Actions run 52067856322](https://github.com/maisuradzee/Ridge/actions/runs/52067856322), artifact ID `17959101991`, source commit `8138168d3dcaa8669d0a26d564442293e58356e6`. The ZIP was downloaded and all 10 SHA-256 manifest entries and byte sizes were independently checked.
+
+- OSM snapshot: `2026-12-27T06:17:06Z`, `overpass`; **46,075** unique features (13,107 POIs, 803 trees, 14,854 roads, 73 waterways, 224 rail features, 18 water features, 15,053 buildings and 1,943 green-space features).
+- Elevation: **Copernicus GLO-90 / WorldDEM-90 DSM**, 90 m nominal spacing, EGM2008. The expected Saburtalo GLO-30 key `Copernicus_DSM_COG_10_N41_00_E044_00_DEM` was not found in the public GLO-30 tile index on 2026-12-27, so GLO-90 is the verified available fallback. DSM samples are not bare-earth ground truth.
+- Heightmap: **2017 × 2017**, 16-bit unsigned grayscale, **100%** sample coverage, elevations **389.500–800.009 m**; source GeoTIFF SHA-256 `e97ed35b1c879eb54a13810a6254a69d1b8969175db31fd16fdc29dc3c01a3f1`.
+- Terrain import source preflight: **PASS 15/15**, 0 failures. Package validation: **PASS_WITH_WARNINGS**, 0 errors; the applicable warning is the DSM/bare-earth limitation.
+- Import extent: **REVIEW_REQUIRED**. 5,687 source vertices lie outside the gameplay AOI; 16 features exceed 2 km; 25 road/rail/waterway features touch or cross the buffered clip boundary (11 roads, 9 rails, 5 waterways; 10 north, 7 south, 8 west). These are continuity review candidates, not proof of broken clipped geometry.
+- Reporting accuracy fix: the world-build report no longer claims DEM samples are missing when `--dem` was supplied. DSM and DTM warnings are now input-dependent; three regression tests cover DSM, DTM and no-DEM cases.
+
+**Latest branch static/CI evidence:** current documentation HEAD `a6e3f7facf11c8d54af00cd012b5321f7a1e7539`; push run `52067980683` and PR run `52067984381` both **SUCCESS**. WorldBuild validator: **56/56 static checks PASS**; Python suite: **122/122 PASS**. Hosted Linux workflows were updated to Node 24 action releases; the successful run logs no longer report the earlier Node 20 deprecation warning.
+
+**Native acceptance remains open:** no UE 5.8 UBT/UHT Game/Editor/Server build, World Partition procedural import, Landscape actor import, collision/physics, NavMesh, HLOD proxy, PIE streaming or multiplayer runtime PASS is claimed. The `ridge-ue58` isolated Windows runner has not produced a `workflow_dispatch` result for this head. PR #4 remains Draft/open/unmerged.
