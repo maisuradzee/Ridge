@@ -1,8 +1,21 @@
 # RIDGE — Saburtalo WorldBuild და gameplay სისტემების შესრულების სტატუსი
 
 **სამიზნე:** Unreal Engine 5.8 · Saburtalo, Tbilisi · PC first · 500 საერთო CCU  
-**სტატუსი:** source/GIS pipeline გაფართოებულია; native UE/runtime gate გაშვებულია ავტომატური acceptance workflow-ით და მოლოდინშია რეალური Windows runner-ის შედეგი.  
+**სტატუსი:** GIS პაკეტი და source/static CI დადასტურებულია; native UE 5.8 build/import/Editor და runtime acceptance ჯერ არ გაშვებულა. მიმდინარე შეზღუდვები და მომდევნო gate-ები ქვემოთაა ჩამოთვლილი.  
 **პოლიტიკა:** Dedicated Server არის gameplay state-ის ავტორიტეტი; PostgreSQL არის durable state-ის ავტორიტეტი; client მხოლოდ input/request-ს აგზავნის.
+
+## ბოლო გადამოწმება — 2026-12-27
+
+- Branch: `codex/ridge-saburtalo-worldbuild`; ბოლო დადასტურებული source HEAD: `c692bc4e6fb97aebf1834334c81c069f79108cff`.
+- PR #4 კვლავ **Draft / open** მდგომარეობაშია; არ არის merge.
+- GIS package build [run 47885296190](https://github.com/maisuradzee/Ridge/actions/runs/47885296190): **45,823 OSM features**; Copernicus **GLO-90 DSM, 90 m**; 2017 × 2017 16-bit heightmap, 100% coverage; terrain import preflight **15/15 PASS**; package validation **PASS_WITH_WARNINGS, 0 errors**.
+- Import extent preflight არის **REVIEW_REQUIRED**: 5,673 წყაროს vertex AOI-ს გარეთაა, ხოლო 25 road/rail/waterway way კვეთს ან ეხება buffered world clip-ის კიდეს. ეს უნდა გადაიხედოს UE-ში, სანამ საზღვრის საბოლოო continuity ჩაითვლება.
+- ბოლო Push CI [run 47886541121](https://github.com/maisuradzee/Ridge/actions/runs/47886541121) და PR CI [run 47886555953](https://github.com/maisuradzee/Ridge/actions/runs/47886555953) წარმატებულია: **56/56 static checks PASS; 118/118 Python tests PASS**.
+- ეს შედეგები არ უდრის Unreal Engine build-ს. UE 5.8 Game/Editor/Dedicated Server UBT/UHT, Editor import, Landscape actor, collision, NavMesh, HLOD proxy generation, World Partition PIE და Dedicated Server runtime ამ commit-ზე ჯერ არ არის დადასტურებული.
+- HLOD-ის დამატებითი ცნობილი საკითხი: გენერირებული წყაროები ამჟამად `UProceduralMeshComponent`-ია; standard Mesh Simplify source eligibility მოითხოვს native Editor-ში დადასტურებას ან static-mesh bake/custom builder-ს.
+- Landscape heightmap მზადაა, მაგრამ actor ჯერ არ შექმნილა. Import settings-ში Epic-ის 2×2-sections/16×16-components ვარიანტი და 1×1/32×32 streaming ალტერნატივა უნდა A/B შემოწმდეს 256 m World Partition setup-ის მიმართ.
+
+**შემდეგ ეტაპზე გადასვლის წინ აუცილებელი პირობა:** isolated Windows runner/workstation-ზე უნდა მივიღოთ UE 5.8 native build/import report, Landscape-ის რეალური import-ისა და orientation/transform-ის მტკიცებულება, collision/NavMesh/streaming smoke და HLOD-ის რეალური source/proxy validation. ამ ეტაპზე არცერთი მათგანი PASS-ად არ ჩაითვლება მხოლოდ Python/static CI-ის საფუძველზე.
 
 ## შესრულების რიგი
 
