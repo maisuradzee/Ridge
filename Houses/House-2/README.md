@@ -8,6 +8,8 @@
 
 ## პროექტის ფაილები
 - [ინტერაქტიული 3D მოდელი](House_2_3D_Concept.html)
+- [ვექტორული 2D გეგმა](House_2_Floor_Plan.svg)
+- [ოთახების სივრცითი გეგმა](House_2_Design_Plan.md)
 - [სივრცითი გეგმა და ოთახების პროგრამა](House_2_Design_Plan.md)
 - [დიზაინ-ბრიფი](BRIEF.md)
 
