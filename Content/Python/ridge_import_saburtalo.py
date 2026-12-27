@@ -1272,12 +1272,19 @@ def spawn_mesh_chunks(actor_api, mesh_class, buckets, materials, report, build_i
     report["hlod_layer"] = {
         "asset": HLOD_LAYER_ASSET_PATH,
         "type": "MeshSimplify",
+        "source_component_class": "UProceduralMeshComponent",
+        "standard_mesh_simplify_compatibility": "REVIEW_REQUIRED",
+        "compatibility_note": (
+            "The generated source batches use UProceduralMeshComponent. "
+            "Stock Mesh Simplify eligibility and actual proxy output must be verified "
+            "in UE 5.8; a persistent static-mesh bake or custom HLOD builder may be required."
+        ),
         "cell_size_cm": HLOD_CELL_SIZE_CM,
         "loading_range_cm": HLOD_LOADING_RANGE_CM,
         "proxy_collision": False,
         "proxy_distance_field": False,
         "proxy_ray_tracing": False,
-        "status": "ASSIGNED_PENDING_COMMANDLET_BUILD",
+        "status": "SOURCE_ASSIGNED_COMPATIBILITY_UNVERIFIED",
     }
 
 
@@ -1468,7 +1475,7 @@ def main():
             "Copernicus GLO-30 is broad terrain data; fine road crowns, ramps, stairs and foundations need survey corrections.",
             "Landscape heightmap import is a separate editor step and must use the matching DEM used for GIS elevation samples.",
             "Interior walls, room layouts, furniture, lifts, fire egress, accessibility verification, and server-authoritative building interaction remain separate systems.",
-            "World Partition HLOD source assignment is configured, but proxy meshes still require the separate UE 5.8 HLOD commandlet setup/build and an Editor/PIE visual QA pass."
+            "World Partition HLOD Layer assignment is configured, but current source batches use UProceduralMeshComponent; stock Mesh Simplify compatibility, real proxy asset generation and Editor/PIE visual QA remain unverified. A static-mesh bake or custom HLOD builder may be required."
         ],
     }
     # Stage the new generation alongside the previous committed import.
