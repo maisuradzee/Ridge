@@ -55,7 +55,7 @@ jobs:
 
       - name: Restore the last QA-verified OSM snapshot if live OSM endpoints are unavailable
         if: steps.live_osm.outcome == 'failure'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ridge-saburtalo-gis-package
           run-id: 47880977741
@@ -134,7 +134,7 @@ jobs:
           PY
 
       - name: Upload GIS inputs, derived package and QA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ridge-saburtalo-gis-package
           path: |
@@ -154,7 +154,7 @@ jobs:
 
       - name: Publish GIS build evidence to the related pull request
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           BUILD_STATUS: ${{ job.status }}
         with:
