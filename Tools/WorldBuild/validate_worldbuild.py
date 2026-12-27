@@ -16,6 +16,7 @@ from typing import Any
 def validate_worldbuild(root: Path) -> dict[str, Any]:
     root = root.resolve()
     checks: list[dict[str, Any]] = []
+    review_items: list[dict[str, str]] = []
 
     def add(check_id: str, passed: bool, detail: str) -> None:
         checks.append({
@@ -232,6 +233,26 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "-AllowCommandletRendering" in hlod_script and
         "LASTEXITCODE" in hlod_script,
         "HLOD runner verifies UE 5.8, saved map, layer asset, commandlet rendering and process exit code")
+
+    if "UProceduralMeshComponent" in header and "UStaticMeshComponent" not in header:
+        review_items.append({
+            "id": "hlod_procedural_mesh_compatibility",
+            "status": "REVIEW_REQUIRED",
+            "detail": "World chunks are currently UProceduralMeshComponent sources. The stock Mesh Simplify HLOD source requirement and actual proxy output must be verified in UE 5.8; a persistent static-mesh bake or custom HLOD builder may be required.",
+        })
+
+    if "Landscape heightmap import is a separate editor step" in importer:
+        review_items.append({
+            "id": "landscape_editor_import",
+            "status": "NOT_RUN",
+            "detail": "The pipeline prepares and validates the 16-bit heightmap but does not create a Landscape actor. Import it in UE 5.8 Editor and verify orientation, transform and saved map.",
+        })
+
+    review_items.append({
+        "id": "landscape_component_layout_performance",
+        "status": "REVIEW_REQUIRED",
+        "detail": "Benchmark the 2017x2017 16x16-components/2x2-sections layout against the 32x32-components/1x1-section alternative with the current 256 m World Partition setup.",
+    })
     stage_index = importer.find("staged_save = unreal.EditorLoadingAndSavingUtils.save_current_level()")
     cleanup_index = importer.find("clear_previous_import(actor_api, build_id)")
     final_save_index = importer.find("saved = unreal.EditorLoadingAndSavingUtils.save_current_level()", cleanup_index)
@@ -332,6 +353,8 @@ def validate_worldbuild(root: Path) -> dict[str, Any]:
         "ue_build_status": "NOT_RUN_STATIC_ONLY",
         "ue_editor_import_status": "NOT_RUN_STATIC_ONLY",
         "runtime_status": "NOT_RUN_STATIC_ONLY",
+        "review_required": len(review_items),
+        "review_items": review_items,
         "checks_detail": checks,
     }
 
@@ -357,6 +380,8 @@ def main() -> int:
         ],
         "ue_build_status": report["ue_build_status"],
         "ue_editor_import_status": report["ue_editor_import_status"],
+        "review_required": report["review_required"],
+        "review_items": [item["id"] for item in report["review_items"]],
         "report": str(output),
     }, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "STATIC_PASS" else 2
