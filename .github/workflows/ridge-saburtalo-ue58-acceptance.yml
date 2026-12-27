@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       build_hlod:
-        description: Run World Partition SetupHLODs and BuildHLODs after import
+        description: Opt-in only; first verify ProceduralMeshComponent source compatibility or add a static-mesh bake/custom HLOD builder
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -160,7 +160,7 @@ jobs:
           & .\Tools\WorldBuild\Build-SaburtaloHLODs.ps1 -EngineRoot $env:RIDGE_UE_ROOT
           if ($LASTEXITCODE -ne 0) { throw "UE 5.8 HLOD commandlets failed with exit code $LASTEXITCODE." }
           $markerPath = 'Saved\Logs\RIDGE_HLOD\hlod_commandlets_success.json'
-          @{ status = 'COMMANDLETS_PASS_PENDING_VISUAL_STREAMING_QA'; built_at_utc = [DateTime]::UtcNow.ToString('o') } |
+          @{ status = 'COMMANDLETS_COMPLETED_PROXY_AND_STREAMING_UNVERIFIED'; built_at_utc = [DateTime]::UtcNow.ToString('o') } |
             ConvertTo-Json | Set-Content -LiteralPath $markerPath -Encoding UTF8
 
       - name: Write machine-readable acceptance summary
@@ -207,6 +207,8 @@ jobs:
             world_import_map = if ($import) { $import.map } else { $null }
             landscape_status = $landscapeStatus
              hlod_commandlet_status = if ($hlod) { $hlod.status } elseif ('${{ github.event_name }}' -eq 'push' -or '${{ inputs.build_hlod }}' -eq 'true') { 'NOT_RUN_OR_FAILED' } else { 'NOT_REQUESTED' }
+             hlod_source_component_class = if ($import -and $import.hlod_layer) { $import.hlod_layer.source_component_class } else { 'UNKNOWN' }
+             hlod_source_compatibility = if ($import -and $import.hlod_layer) { $import.hlod_layer.standard_mesh_simplify_compatibility } else { 'UNKNOWN' }
             collision_physics_runtime = 'NOT_RUN'
             navmesh_bake_runtime = 'NOT_RUN'
             world_partition_streaming_runtime = 'NOT_RUN'
@@ -216,6 +218,7 @@ jobs:
                'Copernicus GLO-30/GLO-90 is a DSM: buildings and vegetation influence elevations; it is not a bare-earth DTM.',
                'A generated heightmap is not the same as a created/imported Landscape actor. Landscape actor import remains a separate Editor acceptance gate.',
                'HLOD commandlet completion is not equivalent to visual proxy/streaming acceptance.',
+               'Generated HLOD sources are UProceduralMeshComponent; stock Mesh Simplify compatibility and real proxy output require UE 5.8 verification or a static-mesh/custom-builder path.',
                'Collision/physics, NavMesh bake, World Partition PIE streaming, two-client server runtime and 500-CCU load tests remain separate gates.'
             )
           }
