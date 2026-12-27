@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ka"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#172126"><title>სახლი #2 — 3D კონცეფცია</title>
+<style>
+:root{--bg:#11191d;--panel:#1b272c;--line:#3d4b50;--gold:#d0ad78;--text:#f4f1eb;--muted:#aeb9b9}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:Inter,system-ui,"Noto Sans Georgian",Arial,sans-serif}#app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr}header{z-index:5;display:flex;align-items:center;gap:14px;padding:12px 18px;background:rgba(17,25,29,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(14px)}.brand{font-weight:800;letter-spacing:.2px}.sub{font-size:12px;color:var(--muted)}.spacer{flex:1}.pill,button,select{border:1px solid var(--line);background:#253238;color:var(--text);border-radius:12px;padding:10px 13px;font:inherit;cursor:pointer}.pill{font-size:12px;color:#e7d7bc}.btn-primary{background:var(--gold);color:#231d16;border-color:var(--gold);font-weight:750}.btn-active{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}#stage{position:relative;min-height:0}#view{position:absolute;inset:0}canvas{display:block;width:100%;height:100%;touch-action:none}.panel{position:absolute;z-index:3;background:rgba(23,33,38,.93);border:1px solid rgba(219,201,171,.24);box-shadow:0 16px 50px #0005;backdrop-filter:blur(16px);border-radius:18px;padding:14px}.left{left:16px;top:16px;width:255px}.right{right:16px;top:16px;width:235px}.bottom{left:50%;transform:translateX(-50%);bottom:16px;display:flex;gap:8px;align-items:center}.panel h3{margin:0 0 9px;font-size:14px}.panel p{font-size:12px;line-height:1.55;color:var(--muted);margin:5px 0}.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.stat{padding:10px;background:#26343a;border-radius:12px}.stat strong{display:block;font-size:18px}.stat small{font-size:10px;color:var(--muted)}.rooms{display:grid;gap:6px;max-height:34vh;overflow:auto}.roomBtn{text-align:left;padding:9px 10px;font-size:12px}.roomBtn.active{border-color:var(--gold);background:#51432f}.legend{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}.dot{width:9px;height:9px;border-radius:50%;display:inline-block}.floorTag{position:absolute;bottom:16px;left:16px;background:#172126dd;border:1px solid var(--line);padding:9px 12px;border-radius:12px;font-size:12px}.mobileBar{display:none}.hint{font-size:11px;color:var(--muted)}#loading{position:absolute;inset:0;display:grid;place-items:center;background:#121a1e;z-index:8;color:#dfd5c5}.hidden{display:none!important}@media(max-width:800px){header{padding:9px 10px;gap:8px}.brand{font-size:13px}.sub{display:none}header .pill{display:none}header button{padding:9px 10px;font-size:12px}.left{top:10px;left:10px;width:190px;padding:10px}.right{right:10px;top:auto;bottom:74px;width:170px;padding:10px}.right .rooms{max-height:24vh}.bottom{bottom:10px;gap:6px;width:calc(100% - 20px);justify-content:center}.bottom button{padding:9px 10px;font-size:11px}.stats{grid-template-columns:1fr 1fr}.stat strong{font-size:15px}.panel h3{font-size:12px}.panel p{font-size:10px}.floorTag{bottom:70px;left:10px}.roomBtn{padding:7px;font-size:10px}}
+</style></head><body><div id="app"><header><div><div class="brand">სახლი #2 <span style="color:var(--gold)">•</span> 3D კონცეფცია v0.1</div><div class="sub">ფართო ერთსართულიანი სახლი • ღია გეგმარება • პანორამული მინები</div></div><div class="spacer"></div><span class="pill">სავარაუდო შიდა ფართობი ≈ 190 მ²</span><button id="planBtn">2D გეგმა</button><button id="roofBtn">სახურავი: გამორთული</button></header>
+<div id="stage"><div id="view"></div><div id="loading">3D მოდელი იტვირთება…</div>
+<section class="panel left"><h3>სახლი #2 — სივრცეები</h3><p>დაატრიალე მოდელი მაუსით ან თითით. გაადიდე ორი თითით ან ბორბლით. აირჩიე ოთახი მარჯვენა პანელიდან.</p><div class="stats"><div class="stat"><strong>≈190 მ²</strong><small>შიდა ფართობი</small></div><div class="stat"><strong>≈38 მ²</strong><small>ავტოფარეხი</small></div><div class="stat"><strong>≈24 მ²</strong><small>ტერასა / პერგოლა</small></div><div class="stat"><strong>1</strong><small>სართული</small></div></div><p class="legend"><span class="dot" style="background:#c9ab83"></span> საცხოვრებელი <span class="dot" style="background:#a9bec4;margin-left:6px"></span> სველი ზონა</p></section>
+<section class="panel right"><h3>ოთახის დათვალიერება</h3><div class="rooms" id="rooms"></div><p class="hint">ოთახის არჩევისას კამერა მისკენ გადაინაცვლებს.</p></section>
+<div class="floorTag">საწყისი კონცეფცია • საბოლოო ზომები დასაზუსტებელია</div>
+<div class="bottom"><button id="homeBtn">სრული ხედი</button><button id="topBtn">ზედხედის გეგმა</button><button id="labelsBtn" class="btn-active">ოთახების სახელები</button><button id="cutBtn">კედლების ჭრილი</button></div>
+<div id="planOverlay" class="panel hidden" style="inset:5% 4%;overflow:auto;z-index:7"><button id="closePlan" style="float:right">✕ დახურვა</button><h3>სახლი #2 — 2D გეგმა</h3><img src="House_2_Floor_Plan.svg" alt="2D გეგმა" style="width:100%;height:auto;border-radius:12px"></div>
+</div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+const $=id=>document.getElementById(id);
+let THREE, OrbitControls;
+try {
+  const [threeModule, orbitModule] = await Promise.all([
+    import('three'),
+    import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js')
+  ]);
+  THREE = threeModule;
+  OrbitControls = orbitModule.OrbitControls;
+} catch (error) {
+  const loading = $('loading');
+  loading.innerHTML = '<div style="max-width:520px;padding:24px;border:1px solid #65747a;border-radius:16px;background:#1b272c;color:#f4f1eb;line-height:1.6"><strong>3D ბიბლიოთეკა ვერ ჩაიტვირთა</strong><br>შეამოწმე ინტერნეტი და ხელახლა გახსენი HTML ფაილი Chrome-ში.<br><small style="color:#aeb9b9">ტექნიკური დეტალი: ' + String(error?.message || error) + '</small></div>';
+  throw error;
+}
+const view=$('view');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xd7dfdf);scene.fog=new THREE.Fog(0xd7dfdf,38,80);
+const camera=new THREE.PerspectiveCamera(42,1,.1,150);camera.position.set(28,25,27);
+let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}catch(error){$('loading').innerHTML='<div style="max-width:520px;padding:24px;border:1px solid #65747a;border-radius:16px;background:#1b272c;color:#f4f1eb;line-height:1.6"><strong>ამ მოწყობილობაზე WebGL ვერ გაეშვა</strong><br>Chrome-ში ჩართე Hardware Acceleration ან სცადე სხვა მოწყობილობაზე.<br><small style="color:#aeb9b9">'+String(error?.message||error)+'</small></div>';throw error;}renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;view.appendChild(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(10,0,6);controls.enableDamping=true;controls.dampingFactor=.07;controls.minDistance=9;controls.maxDistance=55;controls.maxPolarAngle=Math.PI*.49;
+scene.add(new THREE.HemisphereLight(0xf4f2ea,0x89948b,2.0));const sun=new THREE.DirectionalLight(0xffe7c3,3.1);sun.position.set(-10,22,13);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-30;sun.shadow.camera.right=30;sun.shadow.camera.top=30;sun.shadow.camera.bottom=-30;scene.add(sun);
+const mats={wall:new THREE.MeshStandardMaterial({color:0xf0eee8,roughness:.88}),darkWall:new THREE.MeshStandardMaterial({color:0x515c60,roughness:.9}),floor:new THREE.MeshStandardMaterial({color:0xc9a77a,roughness:.82}),tile:new THREE.MeshStandardMaterial({color:0xc9ccca,roughness:.68}),wood:new THREE.MeshStandardMaterial({color:0x9b7048,roughness:.65}),woodLight:new THREE.MeshStandardMaterial({color:0xd0b18a,roughness:.62}),black:new THREE.MeshStandardMaterial({color:0x222b30,roughness:.35,metalness:.65}),glass:new THREE.MeshPhysicalMaterial({color:0xb8d8e3,transparent:true,opacity:.28,roughness:.08,metalness:.1,transmission:.15}),fabric:new THREE.MeshStandardMaterial({color:0xd2c9bb,roughness:1}),fabric2:new THREE.MeshStandardMaterial({color:0x9b8978,roughness:1}),white:new THREE.MeshStandardMaterial({color:0xf4f1e9,roughness:.4}),green:new THREE.MeshStandardMaterial({color:0x637c5f,roughness:1}),grass:new THREE.MeshStandardMaterial({color:0x7c9872,roughness:1}),stone:new THREE.MeshStandardMaterial({color:0xaaa9a0,roughness:.93}),red:new THREE.MeshStandardMaterial({color:0x9b5a3d,roughness:.28,metalness:.35})};
+const root=new THREE.Group();scene.add(root);const roomsGroup=new THREE.Group();root.add(roomsGroup);const wallGroup=new THREE.Group();root.add(wallGroup);const furniture=new THREE.Group();root.add(furniture);const exterior=new THREE.Group();root.add(exterior);const labels=new THREE.Group();root.add(labels);
+function box(parent,x,y,z,w,h,d,mat,opts={}){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);mesh.position.set(x,y+h/2,z);mesh.castShadow=opts.cast!==false;mesh.receiveShadow=true;parent.add(mesh);return mesh}
+function floor(parent,x,z,w,d,mat){return box(parent,x+w/2,-.08,z+d/2,w,.16,d,mat,{cast:false})}
+function wallX(parent,x1,x2,z,y=0,h=2.85,t=.16,mat=mats.wall){return box(parent,(x1+x2)/2,y,z,t,h,x2-x1,mat)}
+function wallZ(parent,x,z1,z2,y=0,h=2.85,t=.16,mat=mats.wall){return box(parent,x,y,(z1+z2)/2,t,h,z2-z1,mat)}
+// ground and site
+autoGround();function autoGround(){floor(exterior,-5,-7,34,29,mats.grass);box(exterior,10,-.13,6.3,31,.12,25,new THREE.MeshStandardMaterial({color:0x8c9b79,roughness:1}),{cast:false});}
+// house floor and garage
+floor(roomsGroup,0,0,17,13.5,mats.floor);floor(roomsGroup,17,0,6.2,6.2,mats.tile);
+// terrace and driveway
+floor(exterior,0,-4.0,6.0,4.0,mats.woodLight);floor(exterior,17.2,-5.0,6.0,5.0,mats.stone);
+// exterior shell - long walls with openings for glazing/doors
+// back wall z=13.5 segmented with windows
+wallX(wallGroup,0,2.2,13.5);wallX(wallGroup,4.7,8.0,13.5);wallX(wallGroup,10.3,13.0,13.5);wallX(wallGroup,15.0,17,13.5);
+// front wall z=0: glazing openings along living, entry gap
+wallX(wallGroup,0,1.0,0);wallX(wallGroup,6.5,8.1,0);wallX(wallGroup,8.1,10.2,0);wallX(wallGroup,11.2,13.2,0);wallX(wallGroup,15.9,17,0);
+// left wall x=0 with window openings
+wallZ(wallGroup,0,0,1.0);wallZ(wallGroup,0,4.5,7.4);wallZ(wallGroup,0,10.7,13.5);
+// right wall x=17 garage interface and house edge
+wallZ(wallGroup,17,6.2,13.5);wallX(wallGroup,17,23.2,6.2);wallZ(wallGroup,23.2,0,6.2);wallX(wallGroup,17,23.2,0);
+// garage main opening segmented lintel represented by beam; large roller door
+box(wallGroup,20.1,2.05,.02,5.7,.28,.22,mats.darkWall);for(let x=17.35;x<22.9;x+=.25)box(wallGroup,x,.15,.02,.035,1.9,.06,mats.black,{cast:false});
+// internal partitions with proper full-height walls
+wallX(wallGroup,0,2.0,6.7);wallX(wallGroup,3.0,6.5,6.7);wallX(wallGroup,6.5,8.0,6.7);wallX(wallGroup,9.0,12.5,6.7);wallX(wallGroup,13.3,17,6.7);
+wallZ(wallGroup,6.5,6.7,13.5);wallZ(wallGroup,12.4,6.7,8.9);wallZ(wallGroup,12.4,10.0,13.5);
+wallX(wallGroup,6.5,9.1,9.0);wallX(wallGroup,9.9,12.4,9.0);wallX(wallGroup,12.4,14.2,9.0);wallX(wallGroup,15.0,17,9.0);
+wallZ(wallGroup,9.1,6.7,9.0);wallZ(wallGroup,9.9,6.7,9.0);wallZ(wallGroup,14.2,9.0,13.5);wallZ(wallGroup,6.5,9.0,13.5);
+// Master suite partitions
+wallX(wallGroup,0,2.2,8.8);wallX(wallGroup,3.1,6.5,8.8);wallZ(wallGroup,4.4,6.7,8.8);
+// windows: black aluminium frames + glass
+function windowX(x1,x2,z,y=1.05,h=1.35){const w=x2-x1;const pane=box(wallGroup,(x1+x2)/2,y,z,w,h,.055,mats.glass,{cast:false});box(wallGroup,(x1+x2)/2,y-.05,z,w+.08,.07,.1,mats.black);box(wallGroup,(x1+x2)/2,y+h,z,w+.08,.07,.1,mats.black);box(wallGroup,x1,y,z,.07,h,.1,mats.black);box(wallGroup,x2,y,z,.07,h,.1,mats.black);box(wallGroup,(x1+x2)/2,y,z,.035,h,.11,mats.black);return pane}
+function windowZ(x,z1,z2,y=1.05,h=1.35){const w=z2-z1;box(wallGroup,x,y,(z1+z2)/2,.055,h,w,mats.glass,{cast:false});box(wallGroup,x,y-.05,(z1+z2)/2,.1,.07,w+.08,mats.black);box(wallGroup,x,y+h,(z1+z2)/2,.1,.07,w+.08,mats.black);box(wallGroup,x,y,z1,.1,h,.07,mats.black);box(wallGroup,x,y,z2,.1,h,.07,mats.black);box(wallGroup,x,y,(z1+z2)/2,.11,h,.035,mats.black)}
+windowX(1.1,6.4,0,.98,1.65);windowX(8.15,11.1,0,.98,1.65);windowX(2.2,4.7,13.5,1.05,1.4);windowX(8.0,10.3,13.5,1.05,1.4);windowX(13,15,13.5,1.05,1.4);windowZ(0,1.0,4.5,.98,1.7);windowZ(0,7.4,10.7,.98,1.7);windowZ(17,10.0,12.7,.98,1.4);
+// internal sliding glass connection to terrace
+function glassPanel(x,z,w,h=2.25){box(wallGroup,x,0,z,w,h,.07,mats.glass,{cast:false});box(wallGroup,x-w/2,0,z,.06,h,.12,mats.black);box(wallGroup,x+w/2,0,z,.06,h,.12,mats.black);box(wallGroup,x,h,z,w+.05,.06,.12,mats.black);box(wallGroup,x,0,z,.035,h,.12,mats.black)}
+glassPanel(3.7,.03,5.2,2.4);glassPanel(10,.03,3.7,2.4);
+// doors as visible framed leaves left ajar so opening understood
+function doorLeaf(x,y,z,w=0.92,rot=0){const g=new THREE.Group();g.position.set(x,y,z);const leaf=new THREE.Mesh(new THREE.BoxGeometry(w,2.18,.075),mats.woodLight);leaf.castShadow=true;leaf.position.set(w/2,1.09,0);g.add(leaf);const handle=new THREE.Mesh(new THREE.SphereGeometry(.045,12,8),mats.black);handle.position.set(w-.12,1.05,.06);g.add(handle);g.rotation.y=rot;wallGroup.add(g);return g}
+doorLeaf(2.2,0,6.7,.86,0);doorLeaf(8.0,0,9.0,.86,Math.PI);doorLeaf(14.2,0,9.0,.86,Math.PI);
+// room rugs
+function rug(x,z,w,d,color=0xb9aa94){const m=new THREE.MeshStandardMaterial({color,roughness:1});box(furniture,x,.015,z,w,.035,d,m,{cast:false})}
+rug(5.8,3.1,5.8,4.7,0xc0b5a4);rug(2.0,11.0,3.5,3.0,0xc8bba9);rug(8.2,11.2,2.9,2.5,0xb9b2a8);rug(12.2,11.2,2.8,2.5,0xc7b8a5);
+// living room furniture
+function sofa(x,z,w=3.2){box(furniture,x,0,z,w,.42,1.05,mats.fabric2);box(furniture,x,0.42,z-.42,w,.78,.22,mats.fabric2);for(let i=0;i<3;i++)box(furniture,x-w/2+.55+i*(w-.6)/2,.43,z,.78,.16,.78,i%2?mats.fabric:mats.white)}
+sofa(2.8,3.5,3.7);sofa(5.5,1.7,2.4);box(furniture,4.4,.18,3.3,1.5,.32,.85,mats.woodLight);
+// tv wall
+box(furniture,.18,1.15,3.2,.08,1.0,2.2,mats.darkWall);box(furniture,.24,1.55,3.2,.055,.65,1.2,mats.black);
+// dining table and chairs
+box(furniture,8.4,.78,2.5,2.6,.12,1.15,mats.wood);for(let x of [7.35,8.35,9.35])for(let z of [1.72,3.25]){box(furniture,x,.45,z,.68,.18,.68,mats.fabric2);box(furniture,x,.78,z-.28,.68,.58,.12,mats.wood)}
+// kitchen cabinets, counters, tall units
+for(let x=7.1;x<11.8;x+=.85){box(furniture,x,.45,5.9,.78,.9,.62,mats.white);box(furniture,x,1.35,5.9,.78,.76,.62,mats.woodLight);box(furniture,x,1.0,5.56,.55,.06,.08,mats.black)}
+box(furniture,9.3,.96,4.45,2.8,.08,.95,mats.stone);for(let x of [8.3,10.3]){box(furniture,x,.45,4.45,.72,.82,.82,mats.woodLight)}
+// appliances: fridge, oven and cooktop
+box(furniture,11.2,0,5.85,.78,2.15,.72,mats.black);box(furniture,11.2,1.1,5.46,.72,.04,.02,mats.glass);box(furniture,11.52,.95,5.45,.035,.35,.04,mats.woodLight);
+box(furniture,10.5,.6,5.88,.6,.58,.62,mats.black);box(furniture,10.5,.92,5.55,.46,.28,.04,mats.glass);
+// master bedroom bed
+box(furniture,2.3,.45,11.0,2.5,.35,2.5,mats.wood);box(furniture,2.3,.75,11.0,2.35,.28,2.3,mats.white);box(furniture,2.3,1.1,12.16,2.5,1.35,.16,mats.wood);for(let x of [1.65,2.8])box(furniture,x,.92,10.1,.8,.2,.55,mats.white);
+// bed 2 and 3
+for(const [x,z] of [[8.1,11.4],[12.2,11.4]]){box(furniture,x,.35,z,2.3,.3,2.1,mats.woodLight);box(furniture,x,.65,z,2.18,.2,2.0,mats.white);box(furniture,x,1.05,z+.95,2.3,.9,.14,mats.fabric2);box(furniture,x-.55,.84,z-.75,.75,.16,.5,mats.white);box(furniture,x+.55,.84,z-.75,.75,.16,.5,mats.white)}
+// study desk
+box(furniture,15.5,.78,11.1,2.1,.12,.8,mats.wood);box(furniture,15.5,1.25,11.1,1.2,.72,.05,mats.black);box(furniture,15.5,.35,10.35,.72,.7,.72,mats.fabric2);
+// bathrooms simple fixtures
+box(furniture,5.35,.36,8.0,1.25,.72,1.35,mats.white);box(furniture,5.35,1.1,8.0,1.2,.06,1.3,mats.glass);box(furniture,8.1,.4,8.0,1.2,.8,.55,mats.white);box(furniture,8.1,1.0,8.0,.7,.07,.4,mats.white);
+// garage storage + car
+for(let z=1;z<5.5;z+=1.35)box(furniture,17.55,.75,z,.45,1.5,.65,mats.woodLight);
+const car=new THREE.Group();car.position.set(20.2,.0,3.2);box(car,0,.42,0,2.35,.62,4.25,mats.red);box(car,0,.9,-.15,1.9,.62,2.2,new THREE.MeshStandardMaterial({color:0x9fb8c5,roughness:.18,metalness:.3,transparent:true,opacity:.88}));for(let x of [-1.0,1.0])for(let z of [-1.35,1.35]){const wh=new THREE.Mesh(new THREE.CylinderGeometry(.33,.33,.18,20),mats.black);wh.rotation.z=Math.PI/2;wh.position.set(x,.32,z);car.add(wh)}furniture.add(car);
+// pergola structure
+for(let x of [.25,5.7])for(let z of [-4,-.2])box(exterior,x,0.05,z,.16,2.7,.16,mats.black);for(let z=-4;z<-.1;z+=.48)box(exterior,2.98,2.65,z,5.8,.12,.1,mats.wood);box(exterior,3,2.78,-2.1,5.9,.14,.14,mats.wood);
+// outdoor furniture and planting
+box(exterior,2.9,.42,-2.2,2.0,.12,1.0,mats.woodLight);for(let x of [.3,5.6]){const trunk=box(exterior,x,.1,-5.6,.18,1.6,.18,mats.wood);const crown=new THREE.Mesh(new THREE.SphereGeometry(1.0,16,12),mats.green);crown.position.set(x,2,-5.6);crown.castShadow=true;exterior.add(crown)}
+// room labels as canvas sprites
+function label(text,x,z){const c=document.createElement('canvas');c.width=512;c.height=128;const ctx=c.getContext('2d');ctx.fillStyle='rgba(25,36,41,.82)';ctx.roundRect(4,4,504,120,18);ctx.fill();ctx.fillStyle='#f8f3e9';ctx.font='bold 30px Arial';ctx.textAlign='center';ctx.fillText(text,256,76);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));spr.position.set(x,.18,z);spr.scale.set(3.2,.8,1);labels.add(spr)}
+const roomData=[['ღია მისაღები / სამზარეულო',6,3],['მასტერ საძინებელი',2.7,10.2],['საძინებელი 2',8.1,12.8],['საძინებელი 3',12.2,12.8],['სამუშაო / სტუმრის ოთახი',15.2,9.8],['საერთო აბაზანა',8.0,7.8],['ავტოფარეხი',20.2,5.5],['ტერასა / პერგოლა',3,-3.4]];roomData.forEach(r=>label(r[0],r[1],r[2]));
+let fullWalls=true;function setCut(v){fullWalls=!v;wallGroup.children.forEach(o=>{if(o.geometry?.type==='BoxGeometry'&&o.position.y>1.5){o.visible=!v?true:true;if(v)o.scale.y=Math.min(o.scale.y,0.58)}});$('cutBtn').classList.toggle('btn-active',v)}
+let labelsOn=true;$('labelsBtn').onclick=()=>{labelsOn=!labelsOn;labels.visible=labelsOn;$('labelsBtn').classList.toggle('btn-active',labelsOn)};$('cutBtn').onclick=()=>{const v=$('cutBtn').dataset.on!=='1';$('cutBtn').dataset.on=v?'1':'0';wallGroup.children.forEach(o=>{if(o.geometry?.type==='BoxGeometry'&&o.position.y>1.3){o.scale.y=v?.58:1;o.position.y=v?o.geometry.parameters.height*.29:o.geometry.parameters.height/2}});$('cutBtn').classList.toggle('btn-active',v)};
+$('roofBtn').onclick=()=>{let on=$('roofBtn').dataset.on!=='1';$('roofBtn').dataset.on=on?'1':'0';$('roofBtn').textContent=on?'სახურავი: ჩართული':'სახურავი: გამორთული';if(on){if(!root.getObjectByName('roof')){const roof=new THREE.Group();roof.name='roof';box(roof,8.5,3.0,6.75,17.5,.25,14,mats.darkWall);box(roof,20.1,3.0,3.1,6.5,.25,6.5,mats.darkWall);root.add(roof)}root.getObjectByName('roof').visible=true}else if(root.getObjectByName('roof'))root.getObjectByName('roof').visible=false};
+$('homeBtn').onclick=()=>{camera.position.set(28,25,27);controls.target.set(10,0,6);controls.update()};$('topBtn').onclick=()=>{camera.position.set(11,31,7);controls.target.set(11,0,6);controls.update()};
+const roomList=$('rooms');roomData.forEach((r,i)=>{const b=document.createElement('button');b.className='roomBtn';b.textContent=r[0];b.onclick=()=>{controls.target.set(r[1],0,r[2]);camera.position.set(r[1]+6,7,r[2]+7);controls.update();[...roomList.children].forEach(x=>x.classList.remove('active'));b.classList.add('active')};roomList.appendChild(b)});
+$('planBtn').onclick=()=>$('planOverlay').classList.remove('hidden');$('closePlan').onclick=()=>$('planOverlay').classList.add('hidden');
+function resize(){const w=view.clientWidth,h=view.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h)}window.addEventListener('resize',resize);resize();
+$('loading').classList.add('hidden');
+function animate(){requestAnimationFrame(animate);controls.update();renderer.render(scene,camera)}animate();
+</script></body></html>
