@@ -35,7 +35,7 @@ function toast(message, kind = "success") {
 
 function setStatus(message, state = "saved") {
   const node = $("#save-state");
-  node.textContent = message;
+  node.innerHTML = '<span class="save-dot"></span><span>' + escapeXml(message) + '</span>';
   node.dataset.state = state;
 }
 
@@ -324,6 +324,8 @@ function renderAll() {
   $("#btn-undo").disabled = undoStack.length === 0;
   $("#btn-redo").disabled = redoStack.length === 0;
   $("#project-health").textContent = project.floors.length + " სართული • " + projectStats(project).rooms + " სივრცე";
+  $("#active-floor-label").textContent = currentFloor().name || "სართული";
+  $("#view-tip").innerHTML = viewMode === "3d" ? "<b>3D მართვა</b><span>დატრიალება — მაუსის დაჭერა • მასშტაბი — ბორბალი</span>" : "<b>2D რედაქტირება</b><span>მიბმა 25 სმ ბადეზე • Esc — ხელსაწყოს დასრულება</span>";
 }
 
 function chooseTool(tool) {
