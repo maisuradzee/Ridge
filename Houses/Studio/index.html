@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ka">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#172126">
+  <meta name="description" content="RIDGE House Studio — ბრაუზერული 2D/3D არქიტექტურული სტუდია სახლების დაგეგმვისა და მოდელირებისთვის.">
+  <meta name="color-scheme" content="light">
+  <title>RIDGE House Studio</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="./src/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="RIDGE House Studio მთავარი">
+        <span class="brand-mark">R</span>
+        <span class="brand-copy"><strong>RIDGE</strong><small>HOUSE STUDIO</small></span>
+      </a>
+      <div class="project-head">
+        <div class="eyebrow">DESIGN WORKSPACE <span>•</span> V1.0</div>
+        <input id="project-name" class="project-name-input" aria-label="პროექტის სახელი" value="სახლი #2 — საცდელი კონცეფცია">
+        <div class="project-meta" id="project-health">პროექტი იტვირთება…</div>
+      </div>
+      <div class="top-actions">
+        <div class="save-indicator" id="save-state" data-state="saving"><span class="save-dot"></span><span>იტვირთება…</span></div>
+        <button class="icon-button" id="btn-undo" data-action="undo" title="გაუქმება (Ctrl+Z)" aria-label="გაუქმება" disabled>↶</button>
+        <button class="icon-button" id="btn-redo" data-action="redo" title="გამეორება (Ctrl+Y)" aria-label="გამეორება" disabled>↷</button>
+        <span class="action-divider"></span>
+        <button class="button button-quiet top-button" data-action="open" title="JSON პროექტის იმპორტი">იმპორტი</button>
+        <button class="button button-quiet top-button" data-action="save-json">JSON ექსპორტი</button>
+        <button class="button button-primary top-button" data-action="export-glb">3D ექსპორტი</button>
+        <button class="icon-button help-button" data-action="help" aria-label="დახმარება" title="დახმარება">?</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar sidebar-left">
+        <section class="side-section project-card">
+          <div class="section-title"><span>პროექტი</span><span class="live-tag">LIVE</span></div>
+          <p id="project-description" class="muted-copy">კონცეფციური პროექტი</p>
+          <div class="project-stats">
+            <div><b id="stat-area">—</b><small>ფართობი</small></div>
+            <div><b id="stat-rooms">—</b><small>ოთახები</small></div>
+            <div><b id="stat-walls">—</b><small>კედლები</small></div>
+            <div><b id="stat-objects">—</b><small>ავეჯი</small></div>
+          </div>
+          <div class="floor-row">
+            <label for="floor-select">სართული</label>
+            <select id="floor-select" aria-label="სართულის არჩევა"><option>პირველი სართული</option></select>
+          </div>
+        </section>
+
+        <section class="side-section">
+          <div class="section-title"><span>სამუშაო ხელსაწყოები</span><kbd>V / W</kbd></div>
+          <div class="tool-grid">
+            <button class="tool-button active" data-tool="select"><span class="tool-icon">↖</span><span>არჩევა</span></button>
+            <button class="tool-button" data-tool="wall"><span class="tool-icon">／</span><span>კედელი</span></button>
+            <button class="tool-button" data-tool="door"><span class="tool-icon">▯</span><span>კარი</span></button>
+            <button class="tool-button" data-tool="window"><span class="tool-icon">▤</span><span>ფანჯარა</span></button>
+            <button class="tool-button" data-tool="furniture"><span class="tool-icon">▦</span><span>ავეჯი</span></button>
+            <button class="tool-button" data-tool="measure"><span class="tool-icon">↔</span><span>გაზომვა</span></button>
+          </div>
+          <div class="tool-hint" id="tool-hint">აირჩიე ელემენტი, რომ შეცვალო მისი პარამეტრები.</div>
+          <div class="quick-settings">
+            <label class="toggle-row"><input id="snap-toggle" type="checkbox" checked><span class="toggle-ui"></span><span>ბადეზე მიბმა</span><small>25 სმ</small></label>
+            <div class="quick-pair">
+              <label><span>კედლის სისქე</span><input id="wall-thickness" type="number" value="12" min="1" max="100"><small>სმ</small></label>
+              <label><span>კედლის სიმაღლე</span><input id="wall-height" type="number" value="270" min="100" max="1000"><small>სმ</small></label>
+            </div>
+          </div>
+        </section>
+
+        <section class="side-section library-section">
+          <div class="section-title"><span>ავეჯის ბიბლიოთეკა</span><span class="count-tag">30+</span></div>
+          <div class="library-tabs">
+            <span class="library-tab active">ყველა</span><span class="library-tab">ინტერიერი</span><span class="library-tab">გარეთ</span>
+          </div>
+          <div class="library-grid" id="library-grid">
+            <button class="library-item selected" data-catalog="sofa"><span class="library-icon">▰</span><span>დივანი</span></button>
+            <button class="library-item" data-catalog="bed_queen"><span class="library-icon">▱</span><span>საწოლი</span></button>
+            <button class="library-item" data-catalog="wardrobe"><span class="library-icon">▥</span><span>კარადა</span></button>
+            <button class="library-item" data-catalog="dining_table"><span class="library-icon">◫</span><span>მაგიდა</span></button>
+            <button class="library-item" data-catalog="desk"><span class="library-icon">▤</span><span>სამუშაო</span></button>
+            <button class="library-item" data-catalog="fridge"><span class="library-icon">▯</span><span>მაცივარი</span></button>
+            <button class="library-item" data-catalog="shower"><span class="library-icon">◌</span><span>საშხაპე</span></button>
+            <button class="library-item" data-catalog="potted_plant"><span class="library-icon">♧</span><span>მცენარე</span></button>
+          </div>
+        </section>
+
+        <section class="side-section rooms-section">
+          <div class="section-title"><span>სივრცეები</span><small id="project-floor">1 სართული</small></div>
+          <div class="room-list" id="room-list"></div>
+        </section>
+      </aside>
+
+      <main class="canvas-area">
+        <div class="canvas-toolbar">
+          <div class="canvas-context"><strong>სამუშაო არეალი</strong><span id="view-caption">სამგანზომილებიანი დათვალიერება</span></div>
+          <div class="view-switch" role="group" aria-label="ხედის არჩევა">
+            <button id="btn-view-2d" class="view-switch-button"><span>▦</span> 2D გეგმა</button>
+            <button id="btn-view-3d" class="view-switch-button active"><span>◇</span> 3D ხედი</button>
+          </div>
+          <div class="canvas-tools">
+            <button class="icon-button compact" data-action="fit" title="სრული ხედის აღდგენა" aria-label="სრული ხედის აღდგენა">⌗</button>
+            <button class="button button-quiet compact-button" data-action="roof"><span>სახურავის ჩვენება</span></button>
+            <button class="icon-button compact" data-action="export-svg" title="2D გეგმის SVG ექსპორტი" aria-label="SVG ექსპორტი">⇩</button>
+          </div>
+        </div>
+
+        <div class="viewport-frame">
+          <div class="viewport-backdrop"></div>
+          <div id="three-view" class="view-layer three-layer" aria-label="3D მოდელის გამოსახულება"></div>
+          <div id="plan-view" class="view-layer plan-layer hidden" aria-label="2D გეგმის რედაქტორი"></div>
+          <div class="viewport-badge"><span class="badge-pulse"></span><span id="active-floor-label">პირველი სართული</span></div>
+          <div class="north-indicator"><span>N</span><b>↑</b></div>
+          <div class="view-tip" id="view-tip"><b>3D მართვა</b><span>დატრიალება — მაუსის დაჭერა • მასშტაბი — ბორბალი</span></div>
+          <div class="loading-screen" id="loading-screen">
+            <div class="loading-card"><div class="spinner"></div><strong>RIDGE House Studio</strong><p>3D სივრცე მზადდება…</p></div>
+          </div>
+        </div>
+
+        <footer class="canvas-statusbar">
+          <div><span class="status-dot"></span><span id="cursor-position">მზადაა</span></div>
+          <div><span id="history-label">ცვლილებები ჯერ არ არის</span><span class="status-separator">•</span><span id="last-saved">—</span></div>
+          <div><span>მასშტაბი</span><b id="scale-label">1:100</b></div>
+        </footer>
+      </main>
+
+      <aside class="sidebar sidebar-right">
+        <div class="inspector-head">
+          <div><span class="eyebrow">PROPERTIES</span><h2 id="inspector-title">პარამეტრები</h2></div>
+          <button class="icon-button small" data-action="help" aria-label="დახმარება">?</button>
+        </div>
+        <div class="inspector-scroll" id="inspector-body">
+          <div class="inspector-intro"><div class="inspector-icon">⌂</div><strong>პროექტის პარამეტრები</strong><p>აირჩიე ელემენტი დეტალების სანახავად.</p></div>
+        </div>
+        <div class="inspector-footer">
+          <button class="button button-quiet full-width" data-action="open-openplan"><span>↗</span> OpenPlan3D — გაფართოებული რედაქტორი</button>
+          <small>პროექტი თავსებადია OpenPlan3D JSON ფორმატთან.</small>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" accept=".json,.openplan.json,application/json" hidden>
+
+  <dialog id="help-dialog" class="help-dialog">
+    <div class="dialog-header"><div><span class="eyebrow">RIDGE HOUSE STUDIO</span><h2>სწრაფი ინსტრუქცია</h2></div><button class="icon-button" data-action="close-help" aria-label="დახურვა">×</button></div>
+    <div class="dialog-content">
+      <div class="help-row"><kbd>V</kbd><span><b>არჩევა</b><small>აირჩიე და შეცვალე ობიექტი.</small></span></div>
+      <div class="help-row"><kbd>W</kbd><span><b>კედლის დამატება</b><small>დააწკაპუნე საწყის და ბოლო წერტილებზე.</small></span></div>
+      <div class="help-row"><kbd>Ctrl + Z</kbd><span><b>გაუქმება</b><small>დააბრუნე წინა ცვლილება.</small></span></div>
+      <div class="help-row"><kbd>Ctrl + Y</kbd><span><b>გამეორება</b><small>აღადგინე გაუქმებული ცვლილება.</small></span></div>
+      <div class="help-row"><kbd>Delete</kbd><span><b>წაშლა</b><small>წაშალე მონიშნული ელემენტი.</small></span></div>
+      <div class="help-row"><kbd>2 / 3</kbd><span><b>2D / 3D</b><small>გადართე გეგმისა და სამგანზომილებიან ხედს შორის.</small></span></div>
+      <div class="notice-card"><strong>მნიშვნელოვანი</strong><p>ეს არის კონცეპტუალური დაგეგმვისა და ვიზუალიზაციის ინსტრუმენტი. საბოლოო სამშენებლო ნახაზები, კონსტრუქციული გათვლები და საინჟინრო პროექტი შესაბამისმა სპეციალისტებმა უნდა გადაამოწმონ.</p></div>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
