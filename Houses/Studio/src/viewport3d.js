@@ -264,13 +264,15 @@ export class HouseViewport {
   }
 
   clearModel() {
+    const sharedMaterials = new Set(Object.values(MATERIALS));
     while (this.modelRoot.children.length) {
-      const child = this.modelRoot.children.pop();
+      const child = this.modelRoot.children[0];
+      this.modelRoot.remove(child);
       child.traverse((object) => {
         if (object.geometry) object.geometry.dispose();
         if (object.material) {
           const mats = Array.isArray(object.material) ? object.material : [object.material];
-          mats.forEach((material) => material.dispose());
+          mats.forEach((material) => { if (!sharedMaterials.has(material)) material.dispose(); });
         }
       });
     }
